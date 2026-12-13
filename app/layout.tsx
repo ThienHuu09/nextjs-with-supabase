@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
+import { Be_Vietnam_Pro, Bricolage_Grotesque } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 
@@ -9,14 +9,23 @@ const defaultUrl = process.env.VERCEL_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
-  title: "Next.js and Supabase Starter Kit",
-  description: "The fastest way to build apps with Next.js and Supabase",
+  title: "Slide & Design Studio | Làm slide gọn gàng, đẹp mắt, giao đúng hẹn",
+  description:
+    "Dịch vụ thiết kế slide thuyết trình, poster và bản vẽ CAD 3D chuyên nghiệp từ nhóm 3 sinh viên AI & Robotics. Bảo hành chỉnh sửa 24h.",
 };
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const beVietnamPro = Be_Vietnam_Pro({
+  variable: "--font-body",
   display: "swap",
-  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  subsets: ["latin", "vietnamese"],
+});
+
+const bricolageGrotesque = Bricolage_Grotesque({
+  variable: "--font-display",
+  display: "swap",
+  weight: ["500", "600", "700", "800"],
+  subsets: ["latin", "vietnamese"],
 });
 
 export default function RootLayout({
@@ -25,12 +34,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={`${geistSans.className} antialiased`}>
+    <html lang="vi" suppressHydrationWarning>
+      <body
+        className={`${beVietnamPro.variable} ${bricolageGrotesque.variable} font-sans antialiased`}
+      >
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
-          enableSystem
+          defaultTheme="dark"
+          enableSystem={false}
           disableTransitionOnChange
         >
           {children}

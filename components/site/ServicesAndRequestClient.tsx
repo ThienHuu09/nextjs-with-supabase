@@ -1,0 +1,593 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock,
+  Layers,
+  Loader2,
+  Send,
+  ShieldCheck,
+  Zap,
+} from "lucide-react";
+import { submitRequestAction, type SubmitRequestState } from "@/app/actions";
+import { computeEstimatedPrice, formatVnd } from "@/lib/format";
+import type { ServiceWithAddons } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollReveal, TiltCard } from "./Effects";
+
+const initialState: SubmitRequestState = { status: "idle" };
+
+export function ServicesAndRequestClient({
+  services,
+}: {
+  services: ServiceWithAddons[];
+}) {
+  const [selectedServiceId, setSelectedServiceId] = useState<string>(
+    services[0]?.id ?? "",
+  );
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
+  const [isRush, setIsRush] = useState(false);
+  const [showSuccessBanner, setShowSuccessBanner] = useState(false);
+
+  const formRef = useRef<HTMLFormElement>(null);
+  const [state, formAction, isPending] = useActionState(
+    submitRequestAction,
+    initialState,
+  );
+
+  const selectedService =
+    services.find((s) => s.id === selectedServiceId) ?? services[0];
+
+  const handleSelectService = (serviceId: string, scrollToForm = false) => {
+    setSelectedServiceId(serviceId);
+    const nextSvc = services.find((s) => s.id === serviceId);
+    const allowedAddonIds = new Set((nextSvc?.addons ?? []).map((a) => a.id));
+    setSelectedAddonIds((prev) => prev.filter((id) => allowedAddonIds.has(id)));
+    if (!nextSvc?.allows_rush) {
+      setIsRush(false);
+    }
+    setShowSuccessBanner(false);
+    if (scrollToForm) {
+      document
+        .getElementById("gui-yeu-cau")
+        ?.scrollIntoView({ behavior: "smooth" });
+    }
+  };
+
+  const toggleAddon = (addonId: string) => {
+    setSelectedAddonIds((prev) =>
+      prev.includes(addonId)
+        ? prev.filter((id) => id !== addonId)
+        : [...prev, addonId],
+    );
+  };
+
+  useEffect(() => {
+    if (state.status === "success") {
+      formRef.current?.reset();
+      setSelectedServiceId(services[0]?.id ?? "");
+      setSelectedAddonIds([]);
+      setIsRush(false);
+      setShowSuccessBanner(true);
+    } else if (state.status === "error") {
+      setShowSuccessBanner(false);
+    }
+  }, [state, services]);
+
+  const estimate = computeEstimatedPrice(
+    selectedService,
+    selectedAddonIds,
+    isRush,
+  );
+
+  return (
+    <>
+      {/* SECTION 3: DỊCH VỤ & GIÁ */}
+      <section id="dich-vu" className="relative py-20 sm:py-28">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(720px circle at 10% 10%, rgba(91,75,239,0.22), transparent 62%)",
+            WebkitMaskImage:
+              "linear-gradient(transparent, #000 20%, #000 80%, transparent)",
+            maskImage:
+              "linear-gradient(transparent, #000 20%, #000 80%, transparent)",
+          }}
+        />
+
+        <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
+          <ScrollReveal>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-line)] bg-white/[0.05] px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-[var(--brand-a4)]">
+                  <Layers className="h-3.5 w-3.5" />
+                  Bảng giá công khai
+                </span>
+                <h2 className="mt-3 font-display text-3xl font-extrabold text-[var(--brand-tx)] sm:text-5xl">
+                  Dịch vụ &amp; Giá
+                </h2>
+              </div>
+              <p className="max-w-md text-sm text-[var(--brand-mu)] sm:text-base">
+                Chọn gói phù hợp nhu cầu của bạn. Giá rõ ràng, không phát sinh
+                bất ngờ.
+              </p>
+            </div>
+          </ScrollReveal>
+
+          {services.length === 0 ? (
+            <div className="glass-surface mt-10 rounded-3xl p-8 text-center text-sm text-[var(--brand-mu)]">
+              Hiện chưa có dịch vụ nào đang mở.
+            </div>
+          ) : (
+            <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {services.map((service, idx) => {
+                const isSelected = selectedService?.id === service.id;
+                const rushMultiplier = Number(service.rush_multiplier || 2);
+
+                return (
+                  <ScrollReveal
+                    key={service.id}
+                    delayMs={idx * 70}
+                    className="flex"
+                  >
+                    <TiltCard
+                      className={cn(
+                        "glass-surface flex w-full flex-col justify-between p-6 sm:p-7",
+                        isSelected
+                          ? "border-[var(--brand-a4)]/70 shadow-[0_24px_54px_-24px_var(--brand-glow)]"
+                          : "hover:border-[var(--brand-a3)]/50 hover:shadow-[0_20px_48px_-26px_var(--brand-glow)]",
+                      )}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-3">
+                          <h3 className="font-display text-2xl font-extrabold text-white">
+                            {service.name}
+                          </h3>
+                          {service.price_type === "quote" && (
+                            <span className="shrink-0 rounded-full border border-[var(--brand-line)] bg-[rgba(169,155,255,0.14)] px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-a4)]">
+                              Báo giá
+                            </span>
+                          )}
+                        </div>
+
+                        {service.tagline && (
+                          <p className="mt-2 text-sm font-medium text-[var(--brand-a4)]">
+                            {service.tagline}
+                          </p>
+                        )}
+
+                        {service.description && (
+                          <p className="mt-2.5 text-sm leading-relaxed text-[var(--brand-mu)]">
+                            {service.description}
+                          </p>
+                        )}
+
+                        <div className="mt-5 border-t border-[var(--brand-line)] pt-5">
+                          {service.price_type === "fixed" &&
+                          service.price_vnd !== null ? (
+                            <div className="font-display text-4xl font-extrabold text-white">
+                              {formatVnd(service.price_vnd)}
+                            </div>
+                          ) : (
+                            <div className="font-display text-2xl font-extrabold text-[var(--brand-a4)]">
+                              {service.price_note || "Báo giá theo yêu cầu"}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="mt-4 space-y-2">
+                          {service.addons.map((addon) => (
+                            <div
+                              key={addon.id}
+                              className="flex items-start gap-2 text-sm text-[var(--brand-tx)]/90"
+                            >
+                              <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-a4)]" />
+                              <span>
+                                +{formatVnd(addon.price_vnd)} {addon.name.toLowerCase()}
+                              </span>
+                            </div>
+                          ))}
+
+                          {service.allows_rush && (
+                            <div className="flex items-start gap-2 text-sm font-medium text-[var(--brand-a4)]">
+                              <Zap className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-a3)]" />
+                              <span>
+                                Cần gấp trong ngày: x
+                                {Number.isInteger(rushMultiplier)
+                                  ? rushMultiplier
+                                  : rushMultiplier.toFixed(1)}{" "}
+                                giá
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-6 pt-2">
+                        <Button
+                          type="button"
+                          onClick={() => handleSelectService(service.id, true)}
+                          className={cn(
+                            "min-h-[46px] w-full rounded-2xl text-sm font-bold transition-all",
+                            isSelected
+                              ? "bg-[var(--brand-a4)] text-[var(--brand-ink)] hover:bg-white"
+                              : "bg-gradient-to-r from-[var(--brand-a1)] to-[var(--brand-a2)] text-white shadow-[0_8px_24px_-8px_var(--brand-glow)] hover:brightness-110",
+                          )}
+                        >
+                          <span>
+                            {isSelected ? "Đang chọn gói này" : "Chọn gói này"}
+                          </span>
+                          <ArrowRight className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </TiltCard>
+                  </ScrollReveal>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Ghi chú bảo hành */}
+          <ScrollReveal delayMs={180}>
+            <div className="glass-surface mt-8 flex flex-col gap-3 rounded-3xl p-5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-5">
+              <div className="flex items-center gap-3.5">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[var(--brand-a2)] to-[var(--brand-a1)] text-white shadow-[0_8px_24px_-8px_var(--brand-glow)]">
+                  <ShieldCheck className="h-5 w-5" />
+                </span>
+                <div>
+                  <div className="text-sm font-bold text-white sm:text-base">
+                    Chính sách bảo hành
+                  </div>
+                  <p className="text-sm text-[var(--brand-mu)]">
+                    Bảo hành chỉnh sửa lại 1 lần trong vòng 24 giờ sau khi
+                    giao, áp dụng cho mọi dịch vụ.
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex w-fit shrink-0 items-center rounded-full border border-[var(--brand-line)] bg-[rgba(201,193,255,0.14)] px-3.5 py-1 text-xs font-bold text-[var(--brand-a4)]">
+                1 lần / 24h
+              </span>
+            </div>
+          </ScrollReveal>
+        </div>
+      </section>
+
+      {/* SECTION 4: FORM GỬI YÊU CẦU */}
+      <section id="gui-yeu-cau" className="relative py-20 sm:py-28">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(650px circle at 50% 0%, rgba(124,108,255,0.24), transparent 68%)",
+          }}
+        />
+
+        <div className="relative mx-auto max-w-4xl px-4 sm:px-6">
+          <ScrollReveal>
+            <div className="text-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-line)] bg-white/[0.05] px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-[var(--brand-a4)]">
+                <Send className="h-3.5 w-3.5" />
+                Đặt lịch thiết kế
+              </span>
+              <h2 className="mt-3 font-display text-3xl font-extrabold text-[var(--brand-tx)] sm:text-5xl">
+                Gửi yêu cầu
+              </h2>
+              <p className="mx-auto mt-3 max-w-xl text-sm text-[var(--brand-mu)] sm:text-base">
+                Điền thông tin bên dưới để nhận giá tạm tính ngay. Nhóm sẽ phản
+                hồi xác nhận qua Zalo, Instagram hoặc Email của bạn.
+              </p>
+            </div>
+          </ScrollReveal>
+
+          <ScrollReveal delayMs={100}>
+            <div className="glass-surface mt-10 rounded-[28px] p-6 shadow-[0_30px_70px_-30px_rgba(91,75,239,0.55)] sm:p-10">
+              {showSuccessBanner && state.status === "success" && (
+                <div
+                  role="status"
+                  className="mb-6 flex items-start gap-3 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-4 text-emerald-100"
+                >
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
+                  <div className="text-sm leading-relaxed">
+                    <div className="font-bold text-white">
+                      Gửi yêu cầu thành công!
+                    </div>
+                    <p className="mt-0.5 text-emerald-100/90">
+                      {state.message}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {state.status === "error" && state.message && (
+                <div
+                  role="alert"
+                  className="mb-6 flex items-start gap-3 rounded-2xl border border-red-400/40 bg-red-500/15 p-4 text-red-100"
+                >
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-300" />
+                  <div className="text-sm leading-relaxed">
+                    <div className="font-bold text-white">
+                      Chưa thể gửi yêu cầu
+                    </div>
+                    <p className="mt-0.5 text-red-100/90">{state.message}</p>
+                  </div>
+                </div>
+              )}
+
+              <form ref={formRef} action={formAction} className="space-y-6">
+                {/* Honeypot anti-bot field */}
+                <div className="hidden" aria-hidden="true">
+                  <label htmlFor="website">Website</label>
+                  <input
+                    id="website"
+                    name="website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                  />
+                </div>
+
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label
+                      htmlFor="customer_name"
+                      className="text-sm font-semibold text-white"
+                    >
+                      Họ tên <span className="text-[var(--brand-a3)]">*</span>
+                    </Label>
+                    <Input
+                      id="customer_name"
+                      name="customer_name"
+                      required
+                      maxLength={100}
+                      placeholder="Ví dụ: Nguyễn Minh Anh"
+                      className="h-12 rounded-xl border-[var(--brand-line)] bg-white/[0.06] px-4 text-base text-white placeholder:text-[var(--brand-mu)]/60 focus-visible:ring-[var(--brand-a4)]"
+                    />
+                    {state.fieldErrors?.customer_name && (
+                      <p className="text-xs font-medium text-red-300">
+                        {state.fieldErrors.customer_name}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label
+                      htmlFor="contact"
+                      className="text-sm font-semibold text-white"
+                    >
+                      Liên hệ (Zalo / Instagram / Email){" "}
+                      <span className="text-[var(--brand-a3)]">*</span>
+                    </Label>
+                    <Input
+                      id="contact"
+                      name="contact"
+                      required
+                      maxLength={200}
+                      placeholder="SĐT Zalo, @instagram hoặc email"
+                      className="h-12 rounded-xl border-[var(--brand-line)] bg-white/[0.06] px-4 text-base text-white placeholder:text-[var(--brand-mu)]/60 focus-visible:ring-[var(--brand-a4)]"
+                    />
+                    {state.fieldErrors?.contact && (
+                      <p className="text-xs font-medium text-red-300">
+                        {state.fieldErrors.contact}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Chọn dịch vụ */}
+                <div className="space-y-2.5">
+                  <Label
+                    htmlFor="service_id"
+                    className="text-sm font-semibold text-white"
+                  >
+                    Chọn dịch vụ{" "}
+                    <span className="text-[var(--brand-a3)]">*</span>
+                  </Label>
+                  <select
+                    id="service_id"
+                    name="service_id"
+                    value={selectedService?.id ?? ""}
+                    onChange={(e) => handleSelectService(e.target.value, false)}
+                    required
+                    className="h-12 w-full rounded-xl border border-[var(--brand-line)] bg-[#110F33] px-4 text-base text-white focus:outline-none focus:ring-2 focus:ring-[var(--brand-a4)]"
+                  >
+                    {services.map((svc) => (
+                      <option
+                        key={svc.id}
+                        value={svc.id}
+                        className="bg-[#0B0A24] text-white"
+                      >
+                        {svc.name} —{" "}
+                        {svc.price_type === "fixed" && svc.price_vnd !== null
+                          ? formatVnd(svc.price_vnd)
+                          : svc.price_note || "Báo giá sau"}
+                      </option>
+                    ))}
+                  </select>
+                  {state.fieldErrors?.service_id && (
+                    <p className="text-xs font-medium text-red-300">
+                      {state.fieldErrors.service_id}
+                    </p>
+                  )}
+                </div>
+
+                {/* Add-ons của dịch vụ đã chọn */}
+                {selectedService && selectedService.addons.length > 0 && (
+                  <div className="space-y-3 rounded-2xl border border-[var(--brand-line)] bg-white/[0.04] p-4">
+                    <div className="text-sm font-semibold text-white">
+                      Tùy chọn thêm cho {selectedService.name}
+                    </div>
+                    <div className="space-y-2.5">
+                      {selectedService.addons.map((addon) => {
+                        const checked = selectedAddonIds.includes(addon.id);
+                        return (
+                          <label
+                            key={addon.id}
+                            htmlFor={`addon-${addon.id}`}
+                            className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-transparent bg-white/[0.03] px-3.5 py-2.5 transition-colors hover:border-[var(--brand-line)]"
+                          >
+                            <div className="flex items-center gap-3">
+                              <Checkbox
+                                id={`addon-${addon.id}`}
+                                checked={checked}
+                                onCheckedChange={() => toggleAddon(addon.id)}
+                                className="h-5 w-5 border-[var(--brand-a3)] data-[state=checked]:bg-[var(--brand-a4)] data-[state=checked]:text-[var(--brand-ink)]"
+                              />
+                              {checked && (
+                                <input
+                                  type="hidden"
+                                  name="addon_ids"
+                                  value={addon.id}
+                                />
+                              )}
+                              <span className="text-sm font-medium text-white">
+                                {addon.name}
+                              </span>
+                            </div>
+                            <span className="shrink-0 text-sm font-bold text-[var(--brand-a4)]">
+                              +{formatVnd(addon.price_vnd)}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Cần gấp trong ngày (chỉ hiện khi dịch vụ cho phép) */}
+                {selectedService?.allows_rush && (
+                  <label
+                    htmlFor="is_rush"
+                    className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[var(--brand-line)] bg-[rgba(169,155,255,0.08)] px-4 py-3 transition-colors hover:border-[var(--brand-a4)]/60"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Checkbox
+                        id="is_rush"
+                        checked={isRush}
+                        onCheckedChange={(v) => setIsRush(v === true)}
+                        className="h-5 w-5 border-[var(--brand-a3)] data-[state=checked]:bg-[var(--brand-a4)] data-[state=checked]:text-[var(--brand-ink)]"
+                      />
+                      <input
+                        type="hidden"
+                        name="is_rush"
+                        value={isRush ? "true" : "false"}
+                      />
+                      <div>
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                          <Zap className="h-4 w-4 text-[var(--brand-a4)]" />
+                          <span>Cần gấp trong ngày</span>
+                        </div>
+                        <p className="text-xs text-[var(--brand-mu)]">
+                          Ưu tiên xử lý hoàn thành ngay trong ngày
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[var(--brand-a4)] px-2.5 py-1 text-xs font-extrabold text-[var(--brand-ink)]">
+                      x
+                      {Number.isInteger(Number(selectedService.rush_multiplier))
+                        ? Number(selectedService.rush_multiplier)
+                        : Number(selectedService.rush_multiplier).toFixed(1)}{" "}
+                      giá
+                    </span>
+                  </label>
+                )}
+
+                {/* Mô tả yêu cầu & Hạn chót */}
+                <div className="space-y-2">
+                  <Label
+                    htmlFor="details"
+                    className="text-sm font-semibold text-white"
+                  >
+                    Mô tả yêu cầu{" "}
+                    <span className="text-[var(--brand-a3)]">*</span>
+                  </Label>
+                  <textarea
+                    id="details"
+                    name="details"
+                    required
+                    minLength={5}
+                    maxLength={5000}
+                    rows={4}
+                    placeholder="Chủ đề bài thuyết trình / poster / chi tiết CAD 3D, số lượng slide, phong cách mong muốn hoặc link tài liệu (Google Drive/Docs)..."
+                    className="w-full rounded-xl border border-[var(--brand-line)] bg-white/[0.06] px-4 py-3 text-base text-white placeholder:text-[var(--brand-mu)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--brand-a4)]"
+                  />
+                  {state.fieldErrors?.details && (
+                    <p className="text-xs font-medium text-red-300">
+                      {state.fieldErrors.details}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label
+                    htmlFor="deadline"
+                    className="flex items-center gap-2 text-sm font-semibold text-white"
+                  >
+                    <Clock className="h-4 w-4 text-[var(--brand-a3)]" />
+                    <span>Hạn chót mong muốn (không bắt buộc)</span>
+                  </Label>
+                  <Input
+                    id="deadline"
+                    name="deadline"
+                    type="datetime-local"
+                    className="h-12 rounded-xl border-[var(--brand-line)] bg-white/[0.06] px-4 text-base text-white [color-scheme:dark] focus-visible:ring-[var(--brand-a4)]"
+                  />
+                  {state.fieldErrors?.deadline && (
+                    <p className="text-xs font-medium text-red-300">
+                      {state.fieldErrors.deadline}
+                    </p>
+                  )}
+                </div>
+
+                {/* Giá tạm tính */}
+                <div className="rounded-2xl border border-[var(--brand-a3)]/35 bg-gradient-to-r from-[rgba(91,75,239,0.22)] to-[rgba(169,155,255,0.12)] p-5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-sm font-semibold text-[var(--brand-tx)]">
+                      Giá tạm tính
+                    </span>
+                    <span className="font-display text-2xl font-extrabold text-[var(--brand-a4)] sm:text-3xl">
+                      {estimate.isQuote || estimate.totalVnd === null
+                        ? "Sẽ báo giá sau"
+                        : formatVnd(estimate.totalVnd)}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-xs text-[var(--brand-mu)]">
+                    Giá tạm tính, xác nhận sau khi nhận yêu cầu.
+                  </p>
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={isPending || services.length === 0}
+                  className="min-h-[52px] w-full rounded-2xl bg-[var(--brand-a4)] text-base font-extrabold text-[var(--brand-ink)] shadow-[0_14px_34px_-10px_var(--brand-a3)] transition-all hover:bg-white disabled:opacity-60"
+                >
+                  {isPending ? (
+                    <>
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                      <span>Đang gửi yêu cầu...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-5 w-5" />
+                      <span>Gửi yêu cầu ngay</span>
+                    </>
+                  )}
+                </Button>
+              </form>
+            </div>
+          </ScrollReveal>
+        </div>
+      </section>
+    </>
+  );
+}

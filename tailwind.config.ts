@@ -10,7 +10,22 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["var(--font-body)", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "var(--font-body)", "system-ui", "sans-serif"],
+      },
       colors: {
+        brand: {
+          bg: "var(--brand-bg)",
+          tx: "var(--brand-tx)",
+          mu: "var(--brand-mu)",
+          a1: "var(--brand-a1)",
+          a2: "var(--brand-a2)",
+          a3: "var(--brand-a3)",
+          a4: "var(--brand-a4)",
+          ink: "var(--brand-ink)",
+          line: "var(--brand-line)",
+        },
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {
@@ -44,13 +59,6 @@ export default {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
-        chart: {
-          "1": "hsl(var(--chart-1))",
-          "2": "hsl(var(--chart-2))",
-          "3": "hsl(var(--chart-3))",
-          "4": "hsl(var(--chart-4))",
-          "5": "hsl(var(--chart-5))",
-        },
       },
       borderRadius: {
         lg: "var(--radius)",

@@ -4,65 +4,200 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
+    --brand-bg: #F6F4FF;
+    --brand-tx: #1A1546;
+    --brand-mu: #524D86;
+    --brand-a1: #5B4BEF;
+    --brand-a2: #6A5BF0;
+    --brand-a3: #7C6CFF;
+    --brand-a4: #4B3FD1;
+    --brand-ink: #07061A;
+    --brand-line: rgba(91, 75, 239, 0.24);
+    --brand-card: rgba(255, 255, 255, 0.78);
+    --brand-bar: rgba(246, 244, 255, 0.84);
+    --brand-glow: rgba(124, 108, 255, 0.32);
+
+    --background: 252 100% 98%;
+    --foreground: 247 54% 18%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 3.9%;
+    --card-foreground: 247 54% 18%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 3.9%;
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 0 0% 9%;
-    --muted: 0 0% 96.1%;
-    --muted-foreground: 0 0% 45.1%;
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 9%;
-    --destructive: 0 84.2% 60.2%;
+    --popover-foreground: 247 54% 18%;
+    --primary: 246 84% 62%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 250 70% 93%;
+    --secondary-foreground: 247 54% 18%;
+    --muted: 250 50% 93%;
+    --muted-foreground: 246 27% 42%;
+    --accent: 247 100% 71%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
-    --ring: 0 0% 3.9%;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
-    --radius: 0.5rem;
+    --border: 246 70% 86%;
+    --input: 246 60% 84%;
+    --ring: 246 84% 62%;
+    --radius: 1rem;
   }
+
   .dark {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
+    /* Exact palette from index(1).html (thinhunguyen.github.io/portfolio) */
+    --brand-bg: #07061A;
+    --brand-tx: #F2F0FF;
+    --brand-mu: #B7B2E6;
+    --brand-a1: #5B4BEF;
+    --brand-a2: #7C6CFF;
+    --brand-a3: #A99BFF;
+    --brand-a4: #C9C1FF;
+    --brand-ink: #07061A;
+    --brand-line: rgba(169, 155, 255, 0.22);
+    --brand-card: rgba(124, 108, 255, 0.10);
+    --brand-bar: rgba(14, 12, 46, 0.74);
+    --brand-glow: rgba(124, 108, 255, 0.45);
+
+    --background: 243 62% 6%;
+    --foreground: 249 100% 97%;
+    --card: 245 48% 11%;
+    --card-foreground: 249 100% 97%;
+    --popover: 245 52% 10%;
+    --popover-foreground: 249 100% 97%;
+    --primary: 248 100% 88%;
+    --primary-foreground: 243 62% 6%;
+    --secondary: 246 50% 16%;
+    --secondary-foreground: 249 100% 97%;
+    --muted: 246 42% 16%;
+    --muted-foreground: 246 50% 80%;
+    --accent: 246 84% 62%;
+    --accent-foreground: 249 100% 97%;
+    --destructive: 0 72% 52%;
     --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    --border: 248 100% 80% / 0.22;
+    --input: 248 100% 80% / 0.24;
+    --ring: 248 100% 88%;
   }
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 88px;
+  }
+
   * {
     @apply border-border;
   }
+
   body {
-    @apply bg-background text-foreground;
+    background-color: var(--brand-bg);
+    color: var(--brand-tx);
+    font-family: var(--font-body), system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display), var(--font-body), system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Visual effects from index(1).html & reinforced micro-interactions */
+@keyframes aurora-drift {
+  to {
+    transform: translate(6vw, -4vh) scale(1.18);
+  }
+}
+
+@keyframes text-shimmer {
+  to {
+    background-position: -250% 0;
+  }
+}
+
+@keyframes float-bob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes slow-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.aurora-blob {
+  animation: aurora-drift 16s ease-in-out infinite alternate;
+}
+
+.shimmer-text {
+  background: linear-gradient(
+    100deg,
+    #ffffff,
+    var(--brand-a4) 35%,
+    var(--brand-a2) 70%,
+    #ffffff
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer 6s linear infinite;
+}
+
+.float-bob {
+  animation: float-bob 4.4s ease-in-out infinite;
+}
+
+.float-bob-delayed {
+  animation: float-bob 4.4s ease-in-out infinite;
+  animation-delay: -2.2s;
+}
+
+.hero-grid-bg {
+  background-image:
+    linear-gradient(rgba(201, 193, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(201, 193, 255, 0.07) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 45%, #000 18%, transparent 74%);
+  mask-image: radial-gradient(ellipse at 50% 45%, #000 18%, transparent 74%);
+}
+
+.glass-surface {
+  background: linear-gradient(150deg, rgba(124, 108, 255, 0.16), rgba(124, 108, 255, 0.05));
+  border: 1px solid var(--brand-line);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.card-shine {
+  background: radial-gradient(
+    280px circle at var(--cx, 50%) var(--cy, 0%),
+    rgba(201, 193, 255, 0.22),
+    transparent 62%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .aurora-blob,
+  .shimmer-text,
+  .float-bob,
+  .float-bob-delayed {
+    animation: none !important;
   }
 }
