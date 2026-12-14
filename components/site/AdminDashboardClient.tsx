@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
+  Ban,
   CheckCircle2,
   Clock,
   FileText,
@@ -13,13 +14,20 @@ import {
   Package,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Zap,
 } from "lucide-react";
-import { confirmOrderPaidAction } from "@/app/actions";
+import {
+  cancelOrderAction,
+  confirmOrderPaidAction,
+  expireStaleOrdersAction,
+} from "@/app/actions";
 import { formatVnd } from "@/lib/format";
 import type { CustomerRequest, OrderWithItems } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 function formatDateTimeVi(iso: string): string {
   try {
@@ -30,6 +38,12 @@ function formatDateTimeVi(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+function isOlderThan24h(iso: string): boolean {
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return false;
+  return Date.now() - ts > TWENTY_FOUR_HOURS_MS;
 }
 
 export function AdminDashboardClient({
@@ -43,31 +57,42 @@ export function AdminDashboardClient({
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<OrderWithItems[]>(initialOrders);
-  const [filter, setFilter] = useState<"all" | "pending" | "paid">("pending");
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "pending" | "paid" | "closed">(
+    "pending",
+  );
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [cleaningStale, setCleaningStale] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
   const [isRefreshing, startRefresh] = useTransition();
 
-  const pendingCount = orders.filter(
-    (o) => o.payment_status === "pending",
+  const pendingOrders = orders.filter((o) => o.payment_status === "pending");
+  const stalePendingCount = pendingOrders.filter((o) =>
+    isOlderThan24h(o.created_at),
   ).length;
   const paidCount = orders.filter((o) => o.payment_status === "paid").length;
+  const closedCount = orders.filter(
+    (o) => o.payment_status === "cancelled" || o.payment_status === "expired",
+  ).length;
   const totalRevenue = orders
     .filter((o) => o.payment_status === "paid")
     .reduce((sum, o) => sum + o.total_vnd, 0);
 
-  const visibleOrders = orders.filter((o) =>
-    filter === "all" ? true : o.payment_status === filter,
-  );
+  const visibleOrders = orders.filter((o) => {
+    if (filter === "all") return true;
+    if (filter === "closed") {
+      return o.payment_status === "cancelled" || o.payment_status === "expired";
+    }
+    return o.payment_status === filter;
+  });
 
   const handleConfirmPaid = async (orderId: string) => {
-    setConfirmingId(orderId);
+    setBusyId(orderId);
     setFeedback(null);
     const res = await confirmOrderPaidAction(orderId);
-    setConfirmingId(null);
+    setBusyId(null);
 
     if (!res.ok) {
       setFeedback({ type: "error", text: res.message });
@@ -86,9 +111,49 @@ export function AdminDashboardClient({
           : o,
       ),
     );
-    startRefresh(() => {
-      router.refresh();
-    });
+    startRefresh(() => router.refresh());
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    setBusyId(orderId);
+    setFeedback(null);
+    const res = await cancelOrderAction(orderId);
+    setBusyId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setFeedback({ type: "success", text: res.message });
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId ? { ...o, payment_status: "cancelled" } : o,
+      ),
+    );
+    startRefresh(() => router.refresh());
+  };
+
+  const handleExpireStale = async () => {
+    setCleaningStale(true);
+    setFeedback(null);
+    const res = await expireStaleOrdersAction();
+    setCleaningStale(false);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setFeedback({ type: "success", text: res.message });
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.payment_status === "pending" && isOlderThan24h(o.created_at)
+          ? { ...o, payment_status: "expired" }
+          : o,
+      ),
+    );
+    startRefresh(() => router.refresh());
   };
 
   return (
@@ -111,7 +176,8 @@ export function AdminDashboardClient({
                 Quản trị đơn hàng (Admin)
               </h1>
               <p className="text-xs text-[var(--brand-mu)]">
-                Đăng nhập với quyền Admin: <strong className="text-white">{adminEmail}</strong>
+                Đăng nhập với quyền Admin:{" "}
+                <strong className="text-white">{adminEmail}</strong>
               </p>
             </div>
           </div>
@@ -136,7 +202,7 @@ export function AdminDashboardClient({
         <div className="glass-surface rounded-2xl p-4">
           <div className="text-xs text-[var(--brand-mu)]">Chờ duyệt tiền</div>
           <div className="mt-1 font-display text-2xl font-extrabold text-amber-300">
-            {pendingCount}
+            {pendingOrders.length}
           </div>
         </div>
         <div className="glass-surface rounded-2xl p-4">
@@ -185,28 +251,48 @@ export function AdminDashboardClient({
             <h2>Đơn hàng giỏ hàng ({orders.length})</h2>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-full border border-[var(--brand-line)] bg-white/[0.04] p-1">
-            {(
-              [
-                { id: "pending", label: `Chờ duyệt (${pendingCount})` },
-                { id: "paid", label: `Đã thanh toán (${paidCount})` },
-                { id: "all", label: `Tất cả (${orders.length})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
+          <div className="flex flex-wrap items-center gap-2">
+            {stalePendingCount > 0 && (
+              <Button
                 type="button"
-                onClick={() => setFilter(tab.id)}
-                className={cn(
-                  "rounded-full px-3 py-1.5 text-xs font-bold transition-colors",
-                  filter === tab.id
-                    ? "bg-[var(--brand-a4)] text-[var(--brand-ink)]"
-                    : "text-[var(--brand-mu)] hover:text-white",
-                )}
+                variant="outline"
+                disabled={cleaningStale}
+                onClick={handleExpireStale}
+                className="min-h-[38px] gap-1.5 rounded-full border-red-400/40 bg-red-500/10 px-3.5 text-xs font-bold text-red-200 hover:bg-red-500/20"
               >
-                {tab.label}
-              </button>
-            ))}
+                {cleaningStale ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                <span>Dọn đơn quá 24h ({stalePendingCount})</span>
+              </Button>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--brand-line)] bg-white/[0.04] p-1">
+              {(
+                [
+                  { id: "pending", label: `Chờ duyệt (${pendingOrders.length})` },
+                  { id: "paid", label: `Đã thanh toán (${paidCount})` },
+                  { id: "closed", label: `Đã hủy/Hết hạn (${closedCount})` },
+                  { id: "all", label: `Tất cả (${orders.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={cn(
+                    "rounded-full px-3 py-1.5 text-xs font-bold transition-colors",
+                    filter === tab.id
+                      ? "bg-[var(--brand-a4)] text-[var(--brand-ink)]"
+                      : "text-[var(--brand-mu)] hover:text-white",
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -218,7 +304,9 @@ export function AdminDashboardClient({
           <div className="space-y-4">
             {visibleOrders.map((order) => {
               const isPaid = order.payment_status === "paid";
-              const isConfirming = confirmingId === order.id;
+              const isPending = order.payment_status === "pending";
+              const isStale = isPending && isOlderThan24h(order.created_at);
+              const isBusy = busyId === order.id;
 
               return (
                 <div
@@ -236,10 +324,24 @@ export function AdminDashboardClient({
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Đã thanh toán
                           </span>
+                        ) : isPending ? (
+                          <>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-200">
+                              <Clock className="h-3.5 w-3.5" />
+                              Chờ thanh toán
+                            </span>
+                            {isStale && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-red-400/40 bg-red-500/15 px-2.5 py-0.5 text-xs font-bold text-red-200">
+                                Quá 24h chưa CK
+                              </span>
+                            )}
+                          </>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-200">
-                            <Clock className="h-3.5 w-3.5" />
-                            Chờ thanh toán
+                          <span className="inline-flex items-center gap-1 rounded-full border border-zinc-500/40 bg-zinc-500/15 px-2.5 py-0.5 text-xs font-bold text-zinc-300">
+                            <Ban className="h-3.5 w-3.5" />
+                            {order.payment_status === "expired"
+                              ? "Hết hạn (chưa CK)"
+                              : "Đã hủy"}
                           </span>
                         )}
                       </div>
@@ -300,18 +402,33 @@ export function AdminDashboardClient({
                     </p>
                   )}
 
-                  {!isPaid && (
-                    <div className="mt-4 flex justify-end">
+                  {isPending && (
+                    <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5">
                       <Button
                         type="button"
-                        disabled={isConfirming}
-                        onClick={() => handleConfirmPaid(order.id)}
-                        className="min-h-[46px] rounded-2xl bg-emerald-400 px-5 text-sm font-extrabold text-[#070A1A] hover:bg-emerald-300 disabled:opacity-60"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => handleCancelOrder(order.id)}
+                        className="min-h-[44px] rounded-2xl border-red-400/35 bg-red-500/10 px-4 text-sm font-bold text-red-200 hover:bg-red-500/20 disabled:opacity-60"
                       >
-                        {isConfirming ? (
+                        {isBusy ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Ban className="h-4 w-4" />
+                        )}
+                        <span>Hủy đơn</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleConfirmPaid(order.id)}
+                        className="min-h-[44px] rounded-2xl bg-emerald-400 px-5 text-sm font-extrabold text-[#070A1A] hover:bg-emerald-300 disabled:opacity-60"
+                      >
+                        {isBusy ? (
                           <>
                             <Loader2 className="h-4 w-4 animate-spin" />
-                            <span>Đang xác nhận...</span>
+                            <span>Đang xử lý...</span>
                           </>
                         ) : (
                           <>

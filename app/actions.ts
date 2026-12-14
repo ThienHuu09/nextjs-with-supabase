@@ -595,3 +595,80 @@ export async function confirmOrderPaidAction(orderId: string): Promise<{
     message: `Đã xác nhận thanh toán cho đơn ${order.payment_code}!`,
   };
 }
+
+export async function cancelOrderAction(orderId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!z.string().uuid().safeParse(orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền hủy đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { error } = await db
+    .from("cart_orders")
+    .update({ payment_status: "cancelled" })
+    .eq("id", orderId)
+    .eq("payment_status", "pending");
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể hủy đơn (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return { ok: true, message: "Đã hủy đơn hàng chưa thanh toán." };
+}
+
+export async function expireStaleOrdersAction(): Promise<{
+  ok: boolean;
+  message: string;
+  count?: number;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền thực hiện thao tác này." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  const { data, error } = await db
+    .from("cart_orders")
+    .update({ payment_status: "expired" })
+    .eq("payment_status", "pending")
+    .lt("created_at", cutoffIso)
+    .select("id");
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể dọn đơn quá hạn (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  const count = data?.length ?? 0;
+  return {
+    ok: true,
+    count,
+    message:
+      count > 0
+        ? `Đã chuyển ${count} đơn quá 24 giờ chưa thanh toán sang trạng thái Hết hạn.`
+        : "Không có đơn nào quá 24 giờ chưa thanh toán.",
+  };
+}
