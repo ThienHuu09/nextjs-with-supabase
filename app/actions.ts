@@ -515,11 +515,39 @@ export async function notifyCustomerTransferredAction(params: {
     return { ok: false, message: "Mã đơn hàng không hợp lệ." };
   }
 
+  let verifiedTotalVnd = params.totalVnd;
+
+  if (hasEnvVars) {
+    const supabase = await createClient();
+    const { data: rpcRows } = await supabase.rpc("get_order_payment_status", {
+      p_payment_code: code,
+    });
+    const orderRow =
+      Array.isArray(rpcRows) && rpcRows.length > 0
+        ? (rpcRows[0] as {
+            payment_status: string;
+            total_vnd: number;
+          })
+        : null;
+
+    if (!orderRow) {
+      return { ok: false, message: "Không tìm thấy đơn hàng để xác nhận." };
+    }
+    if (orderRow.payment_status !== "pending") {
+      return {
+        ok: false,
+        message: "Đơn hàng này không còn ở trạng thái chờ thanh toán.",
+      };
+    }
+    // Always trust server-side total_vnd instead of client-supplied amount
+    verifiedTotalVnd = Number(orderRow.total_vnd);
+  }
+
   await notifyCustomerTransferred({
     paymentCode: code,
-    totalVnd: params.totalVnd,
-    customerName: params.customerName || null,
-    contact: params.contact || null,
+    totalVnd: verifiedTotalVnd,
+    customerName: params.customerName?.slice(0, 100) || null,
+    contact: params.contact?.slice(0, 200) || null,
   });
 
   return {
@@ -751,11 +779,20 @@ export async function deliverOrderAction(params: {
   }
 
   const trimmedUrl = params.deliveryUrl.trim();
-  if (!/^https?:\/\/.+/i.test(trimmedUrl)) {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(trimmedUrl);
+  } catch {
     return {
       ok: false,
       message:
         "Vui lòng dán link thành phẩm hợp lệ bắt đầu bằng https:// (Canva, Google Drive, HTML, Onshape...).",
+    };
+  }
+  if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+    return {
+      ok: false,
+      message: "Chỉ chấp nhận đường dẫn http:// hoặc https://.",
     };
   }
 

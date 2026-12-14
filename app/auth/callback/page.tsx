@@ -14,7 +14,12 @@ export default function AuthCallbackPage() {
     async function completeAuth() {
       const searchParams = new URLSearchParams(window.location.search);
       const rawNext = searchParams.get("next") ?? "/don-hang";
-      const next = rawNext.startsWith("/") ? rawNext : "/don-hang";
+      const next =
+        rawNext.startsWith("/") &&
+        !rawNext.startsWith("//") &&
+        !rawNext.startsWith("/\\")
+          ? rawNext
+          : "/don-hang";
 
       // If Supabase returned PKCE code or token_hash in query string, forward to /auth/confirm
       const code = searchParams.get("code");
