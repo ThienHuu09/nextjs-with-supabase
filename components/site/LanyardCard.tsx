@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { RotateCw } from "lucide-react";
+import { useDeviceType } from "@/lib/hooks/useDeviceType";
 import type { MemberWithPortfolio } from "@/lib/types";
 
 interface LanyardTheme {
@@ -68,6 +69,7 @@ export function LanyardCard({
   index: number;
 }) {
   const theme = THEMES[index % THEMES.length];
+  const { isMobile } = useDeviceType();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -433,7 +435,9 @@ export function LanyardCard({
       {/* Lanyard Stage */}
       <div
         ref={containerRef}
-        className="relative h-[510px] w-full max-w-[320px] select-none overflow-visible"
+        className={`relative w-full max-w-[320px] select-none overflow-visible transition-[height] duration-300 ${
+          isMobile ? "h-[430px]" : "h-[510px]"
+        }`}
       >
         <canvas
           ref={canvasRef}

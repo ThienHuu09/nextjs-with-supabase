@@ -11,31 +11,51 @@ import {
   Loader2,
   Send,
   ShieldCheck,
+  ShoppingBag,
   Zap,
 } from "lucide-react";
 import { submitRequestAction, type SubmitRequestState } from "@/app/actions";
 import { computeEstimatedPrice, formatVnd } from "@/lib/format";
+import { createClient } from "@/lib/supabase/client";
 import type { ServiceWithAddons } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useCart } from "./CartProvider";
 import { ScrollReveal, TiltCard } from "./Effects";
 
 const initialState: SubmitRequestState = { status: "idle" };
+
+interface CardConfig {
+  addonIds: string[];
+  isRush: boolean;
+}
 
 export function ServicesAndRequestClient({
   services,
 }: {
   services: ServiceWithAddons[];
 }) {
-  const [selectedServiceId, setSelectedServiceId] = useState<string>(
-    services[0]?.id ?? "",
+  const { addItem, openCart, itemCount } = useCart();
+
+  // Per-card quick configuration for fixed-price packages
+  const [cardConfigs, setCardConfigs] = useState<Record<string, CardConfig>>(
+    {},
   );
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
+
+  // Form state for #gui-yeu-cau (quote services or direct custom request)
+  const defaultQuoteOrFirst =
+    services.find((s) => s.price_type === "quote")?.id ?? services[0]?.id ?? "";
+  const [selectedServiceId, setSelectedServiceId] =
+    useState<string>(defaultQuoteOrFirst);
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [isRush, setIsRush] = useState(false);
   const [showSuccessBanner, setShowSuccessBanner] = useState(false);
+  const [defaultCustomerName, setDefaultCustomerName] = useState("");
+  const [defaultContact, setDefaultContact] = useState("");
 
   const formRef = useRef<HTMLFormElement>(null);
   const [state, formAction, isPending] = useActionState(
@@ -43,8 +63,75 @@ export function ServicesAndRequestClient({
     initialState,
   );
 
+  useEffect(() => {
+    if (
+      !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    ) {
+      return;
+    }
+    const supabase = createClient();
+    supabase.auth.getUser().then(({ data }) => {
+      const user = data.user;
+      if (user) {
+        const name =
+          (user.user_metadata?.full_name as string | undefined) || "";
+        if (name) setDefaultCustomerName(name);
+        if (user.email) setDefaultContact(user.email);
+      }
+    });
+  }, []);
+
   const selectedService =
     services.find((s) => s.id === selectedServiceId) ?? services[0];
+
+  const getCardConfig = (serviceId: string): CardConfig =>
+    cardConfigs[serviceId] ?? { addonIds: [], isRush: false };
+
+  const toggleCardAddon = (serviceId: string, addonId: string) => {
+    setCardConfigs((prev) => {
+      const cur = prev[serviceId] ?? { addonIds: [], isRush: false };
+      const nextAddons = cur.addonIds.includes(addonId)
+        ? cur.addonIds.filter((id) => id !== addonId)
+        : [...cur.addonIds, addonId];
+      return { ...prev, [serviceId]: { ...cur, addonIds: nextAddons } };
+    });
+  };
+
+  const toggleCardRush = (serviceId: string) => {
+    setCardConfigs((prev) => {
+      const cur = prev[serviceId] ?? { addonIds: [], isRush: false };
+      return { ...prev, [serviceId]: { ...cur, isRush: !cur.isRush } };
+    });
+  };
+
+  const handleAddToCart = (service: ServiceWithAddons) => {
+    if (service.price_type !== "fixed" || service.price_vnd === null) return;
+    const cfg = getCardConfig(service.id);
+    const chosenAddons = service.addons.filter((a) =>
+      cfg.addonIds.includes(a.id),
+    );
+    const addonsTotalVnd = chosenAddons.reduce(
+      (sum, a) => sum + a.price_vnd,
+      0,
+    );
+
+    addItem({
+      serviceId: service.id,
+      serviceName: service.name,
+      basePriceVnd: service.price_vnd,
+      addonIds: chosenAddons.map((a) => a.id),
+      addonNames: chosenAddons.map((a) => a.name),
+      addonsTotalVnd,
+      isRush: service.allows_rush ? cfg.isRush : false,
+      rushMultiplier: Number(service.rush_multiplier || 2),
+    });
+
+    setJustAddedId(service.id);
+    window.setTimeout(() => {
+      setJustAddedId((cur) => (cur === service.id ? null : cur));
+    }, 1500);
+  };
 
   const handleSelectService = (serviceId: string, scrollToForm = false) => {
     setSelectedServiceId(serviceId);
@@ -73,14 +160,14 @@ export function ServicesAndRequestClient({
   useEffect(() => {
     if (state.status === "success") {
       formRef.current?.reset();
-      setSelectedServiceId(services[0]?.id ?? "");
+      setSelectedServiceId(defaultQuoteOrFirst);
       setSelectedAddonIds([]);
       setIsRush(false);
       setShowSuccessBanner(true);
     } else if (state.status === "error") {
       setShowSuccessBanner(false);
     }
-  }, [state, services]);
+  }, [state, defaultQuoteOrFirst]);
 
   const estimate = computeEstimatedPrice(
     selectedService,
@@ -117,10 +204,23 @@ export function ServicesAndRequestClient({
                   Dịch vụ &amp; Giá
                 </h2>
               </div>
-              <p className="max-w-md text-sm text-[var(--brand-mu)] sm:text-base">
-                Chọn gói phù hợp nhu cầu của bạn. Giá rõ ràng, không phát sinh
-                bất ngờ.
-              </p>
+              <div className="flex flex-col items-start gap-2.5 sm:items-end">
+                <p className="max-w-md text-sm text-[var(--brand-mu)] sm:text-right sm:text-base">
+                  Các gói giá cố định có thể thêm nhiều gói vào giỏ &amp; thanh
+                  toán QR SePay ngay. Dịch vụ báo giá gửi yêu cầu ở form bên
+                  dưới.
+                </p>
+                {itemCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={openCart}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[var(--brand-a4)]/50 bg-[rgba(169,155,255,0.14)] px-4 text-xs font-bold text-[var(--brand-a4)] transition-colors hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"
+                  >
+                    <ShoppingBag className="h-4 w-4" />
+                    <span>Mở giỏ hàng ({itemCount} gói)</span>
+                  </button>
+                )}
+              </div>
             </div>
           </ScrollReveal>
 
@@ -131,8 +231,14 @@ export function ServicesAndRequestClient({
           ) : (
             <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
               {services.map((service, idx) => {
-                const isSelected = selectedService?.id === service.id;
+                const isFixed =
+                  service.price_type === "fixed" && service.price_vnd !== null;
                 const rushMultiplier = Number(service.rush_multiplier || 2);
+                const cfg = getCardConfig(service.id);
+                const cardEstimate = isFixed
+                  ? computeEstimatedPrice(service, cfg.addonIds, cfg.isRush)
+                  : null;
+                const isJustAdded = justAddedId === service.id;
 
                 return (
                   <ScrollReveal
@@ -143,8 +249,8 @@ export function ServicesAndRequestClient({
                     <TiltCard
                       className={cn(
                         "glass-surface flex w-full flex-col justify-between p-6 sm:p-7",
-                        isSelected
-                          ? "border-[var(--brand-a4)]/70 shadow-[0_24px_54px_-24px_var(--brand-glow)]"
+                        isJustAdded
+                          ? "border-emerald-400/70 shadow-[0_24px_54px_-24px_rgba(16,185,129,0.55)]"
                           : "hover:border-[var(--brand-a3)]/50 hover:shadow-[0_20px_48px_-26px_var(--brand-glow)]",
                       )}
                     >
@@ -153,11 +259,9 @@ export function ServicesAndRequestClient({
                           <h3 className="font-display text-2xl font-extrabold text-white">
                             {service.name}
                           </h3>
-                          {service.price_type === "quote" && (
-                            <span className="shrink-0 rounded-full border border-[var(--brand-line)] bg-[rgba(169,155,255,0.14)] px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-a4)]">
-                              Báo giá
-                            </span>
-                          )}
+                          <span className="shrink-0 rounded-full border border-[var(--brand-line)] bg-[rgba(169,155,255,0.14)] px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-a4)]">
+                            {isFixed ? "QR SePay" : "Báo giá"}
+                          </span>
                         </div>
 
                         {service.tagline && (
@@ -173,10 +277,16 @@ export function ServicesAndRequestClient({
                         )}
 
                         <div className="mt-5 border-t border-[var(--brand-line)] pt-5">
-                          {service.price_type === "fixed" &&
-                          service.price_vnd !== null ? (
-                            <div className="font-display text-4xl font-extrabold text-white">
-                              {formatVnd(service.price_vnd)}
+                          {isFixed && cardEstimate?.totalVnd !== null ? (
+                            <div className="flex items-baseline gap-2">
+                              <div className="font-display text-4xl font-extrabold text-white">
+                                {formatVnd(cardEstimate!.totalVnd!)}
+                              </div>
+                              {(cfg.addonIds.length > 0 || cfg.isRush) && (
+                                <span className="text-xs font-medium text-[var(--brand-a4)]">
+                                  (đã gồm tùy chọn)
+                                </span>
+                              )}
                             </div>
                           ) : (
                             <div className="font-display text-2xl font-extrabold text-[var(--brand-a4)]">
@@ -185,50 +295,125 @@ export function ServicesAndRequestClient({
                           )}
                         </div>
 
+                        {/* Interactive Add-ons & Rush for fixed services, info list for quote */}
                         <div className="mt-4 space-y-2">
-                          {service.addons.map((addon) => (
-                            <div
-                              key={addon.id}
-                              className="flex items-start gap-2 text-sm text-[var(--brand-tx)]/90"
-                            >
-                              <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-a4)]" />
-                              <span>
-                                +{formatVnd(addon.price_vnd)} {addon.name.toLowerCase()}
-                              </span>
-                            </div>
-                          ))}
-
-                          {service.allows_rush && (
-                            <div className="flex items-start gap-2 text-sm font-medium text-[var(--brand-a4)]">
-                              <Zap className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-a3)]" />
-                              <span>
-                                Cần gấp trong ngày: x
-                                {Number.isInteger(rushMultiplier)
-                                  ? rushMultiplier
-                                  : rushMultiplier.toFixed(1)}{" "}
-                                giá
-                              </span>
-                            </div>
+                          {service.addons.map((addon) =>
+                            isFixed ? (
+                              <label
+                                key={addon.id}
+                                className="flex min-h-[40px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-transparent bg-white/[0.03] px-3 py-2 text-sm text-[var(--brand-tx)]/90 transition-colors hover:border-[var(--brand-line)]"
+                              >
+                                <span className="flex items-center gap-2.5">
+                                  <Checkbox
+                                    checked={cfg.addonIds.includes(addon.id)}
+                                    onCheckedChange={() =>
+                                      toggleCardAddon(service.id, addon.id)
+                                    }
+                                    className="h-4 w-4 border-[var(--brand-a3)] data-[state=checked]:bg-[var(--brand-a4)] data-[state=checked]:text-[var(--brand-ink)]"
+                                  />
+                                  <span className="text-xs sm:text-sm">
+                                    {addon.name}
+                                  </span>
+                                </span>
+                                <span className="shrink-0 text-xs font-bold text-[var(--brand-a4)]">
+                                  +{formatVnd(addon.price_vnd)}
+                                </span>
+                              </label>
+                            ) : (
+                              <div
+                                key={addon.id}
+                                className="flex items-start gap-2 text-sm text-[var(--brand-tx)]/90"
+                              >
+                                <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-a4)]" />
+                                <span>
+                                  +{formatVnd(addon.price_vnd)}{" "}
+                                  {addon.name.toLowerCase()}
+                                </span>
+                              </div>
+                            ),
                           )}
+
+                          {service.allows_rush &&
+                            (isFixed ? (
+                              <label className="flex min-h-[40px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--brand-line)] bg-[rgba(169,155,255,0.07)] px-3 py-2 text-xs font-semibold text-[var(--brand-a4)] sm:text-sm">
+                                <span className="flex items-center gap-2.5">
+                                  <Checkbox
+                                    checked={cfg.isRush}
+                                    onCheckedChange={() =>
+                                      toggleCardRush(service.id)
+                                    }
+                                    className="h-4 w-4 border-[var(--brand-a3)] data-[state=checked]:bg-[var(--brand-a4)] data-[state=checked]:text-[var(--brand-ink)]"
+                                  />
+                                  <Zap className="h-3.5 w-3.5 shrink-0 text-[var(--brand-a3)]" />
+                                  <span>Cần gấp trong ngày</span>
+                                </span>
+                                <span className="shrink-0 rounded-full bg-[var(--brand-a4)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--brand-ink)]">
+                                  x
+                                  {Number.isInteger(rushMultiplier)
+                                    ? rushMultiplier
+                                    : rushMultiplier.toFixed(1)}
+                                </span>
+                              </label>
+                            ) : (
+                              <div className="flex items-start gap-2 text-sm font-medium text-[var(--brand-a4)]">
+                                <Zap className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-a3)]" />
+                                <span>
+                                  Cần gấp trong ngày: x
+                                  {Number.isInteger(rushMultiplier)
+                                    ? rushMultiplier
+                                    : rushMultiplier.toFixed(1)}{" "}
+                                  giá
+                                </span>
+                              </div>
+                            ))}
                         </div>
                       </div>
 
-                      <div className="mt-6 pt-2">
-                        <Button
-                          type="button"
-                          onClick={() => handleSelectService(service.id, true)}
-                          className={cn(
-                            "min-h-[46px] w-full rounded-2xl text-sm font-bold transition-all",
-                            isSelected
-                              ? "bg-[var(--brand-a4)] text-[var(--brand-ink)] hover:bg-white"
-                              : "bg-gradient-to-r from-[var(--brand-a1)] to-[var(--brand-a2)] text-white shadow-[0_8px_24px_-8px_var(--brand-glow)] hover:brightness-110",
-                          )}
-                        >
-                          <span>
-                            {isSelected ? "Đang chọn gói này" : "Chọn gói này"}
-                          </span>
-                          <ArrowRight className="h-4 w-4" />
-                        </Button>
+                      <div className="mt-6 flex flex-col gap-2 pt-2">
+                        {isFixed ? (
+                          <>
+                            <Button
+                              type="button"
+                              onClick={() => handleAddToCart(service)}
+                              className={cn(
+                                "min-h-[48px] w-full rounded-2xl text-sm font-bold transition-all",
+                                isJustAdded
+                                  ? "bg-emerald-400 text-[#070A1A] hover:bg-emerald-300"
+                                  : "bg-gradient-to-r from-[var(--brand-a1)] to-[var(--brand-a2)] text-white shadow-[0_8px_24px_-8px_var(--brand-glow)] hover:brightness-110",
+                              )}
+                            >
+                              {isJustAdded ? (
+                                <>
+                                  <Check className="h-4 w-4" />
+                                  <span>Đã thêm vào giỏ!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ShoppingBag className="h-4 w-4" />
+                                  <span>Thêm vào giỏ hàng</span>
+                                </>
+                              )}
+                            </Button>
+                            {isJustAdded && (
+                              <button
+                                type="button"
+                                onClick={openCart}
+                                className="text-center text-xs font-semibold text-[var(--brand-a4)] underline underline-offset-4 hover:text-white"
+                              >
+                                Mở giỏ hàng &amp; quét QR ngay →
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            onClick={() => handleSelectService(service.id, true)}
+                            className="min-h-[48px] w-full rounded-2xl border border-[var(--brand-line)] bg-[rgba(169,155,255,0.12)] text-sm font-bold text-[var(--brand-a4)] transition-all hover:border-[var(--brand-a4)] hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"
+                          >
+                            <span>Gửi yêu cầu báo giá</span>
+                            <ArrowRight className="h-4 w-4" />
+                          </Button>
+                        )}
                       </div>
                     </TiltCard>
                   </ScrollReveal>
@@ -278,14 +463,14 @@ export function ServicesAndRequestClient({
             <div className="text-center">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-line)] bg-white/[0.05] px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-[var(--brand-a4)]">
                 <Send className="h-3.5 w-3.5" />
-                Đặt lịch thiết kế
+                Báo giá &amp; Tư vấn riêng
               </span>
               <h2 className="mt-3 font-display text-3xl font-extrabold text-[var(--brand-tx)] sm:text-5xl">
                 Gửi yêu cầu
               </h2>
               <p className="mx-auto mt-3 max-w-xl text-sm text-[var(--brand-mu)] sm:text-base">
-                Điền thông tin bên dưới để nhận giá tạm tính ngay. Nhóm sẽ phản
-                hồi xác nhận qua Zalo, Instagram hoặc Email của bạn.
+                Dùng cho Poster, Bản vẽ CAD 3D hoặc khi bạn cần trao đổi trước
+                khi thanh toán. Nhóm sẽ phản hồi qua Zalo, Instagram hoặc Email.
               </p>
             </div>
           </ScrollReveal>
@@ -350,6 +535,7 @@ export function ServicesAndRequestClient({
                       name="customer_name"
                       required
                       maxLength={100}
+                      defaultValue={defaultCustomerName}
                       placeholder="Ví dụ: Nguyễn Minh Anh"
                       className="h-12 rounded-xl border-[var(--brand-line)] bg-white/[0.06] px-4 text-base text-white placeholder:text-[var(--brand-mu)]/60 focus-visible:ring-[var(--brand-a4)]"
                     />
@@ -373,6 +559,7 @@ export function ServicesAndRequestClient({
                       name="contact"
                       required
                       maxLength={200}
+                      defaultValue={defaultContact}
                       placeholder="SĐT Zalo, @instagram hoặc email"
                       className="h-12 rounded-xl border-[var(--brand-line)] bg-white/[0.06] px-4 text-base text-white placeholder:text-[var(--brand-mu)]/60 focus-visible:ring-[var(--brand-a4)]"
                     />

@@ -1,7 +1,11 @@
 "use server";
 
 import { z } from "zod";
+import { PREVIEW_SERVICES } from "@/lib/preview-data";
+import { buildSepayQrUrl, generatePaymentCode, getSepayConfig } from "@/lib/sepay";
+import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { hasEnvVars } from "@/lib/utils";
 
 export interface SubmitRequestState {
   status: "idle" | "success" | "error";
@@ -64,7 +68,8 @@ export async function submitRequestAction(
     contact: String(formData.get("contact") ?? ""),
     service_id: String(formData.get("service_id") ?? ""),
     addon_ids: formData.getAll("addon_ids").map((v) => String(v)),
-    is_rush: formData.get("is_rush") === "on" || formData.get("is_rush") === "true",
+    is_rush:
+      formData.get("is_rush") === "on" || formData.get("is_rush") === "true",
     details: String(formData.get("details") ?? ""),
     deadline: String(formData.get("deadline") ?? ""),
     website: typeof honeypot === "string" ? honeypot : "",
@@ -101,7 +106,18 @@ export async function submitRequestAction(
     parsedDeadline = dt.toISOString();
   }
 
+  if (!hasEnvVars) {
+    return {
+      status: "success",
+      message:
+        "[Chế độ xem thử] Đã nhận yêu cầu báo giá thành công! (Chưa lưu Supabase vì chưa điền .env.local.)",
+    };
+  }
+
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   // Verify service exists & is active on the server
   const { data: service, error: serviceError } = await supabase
@@ -136,8 +152,7 @@ export async function submitRequestAction(
 
   const safeIsRush = service.allows_rush ? parsed.data.is_rush : false;
 
-  // IMPORTANT: Never chain .select() after .insert() because anon only has INSERT permission
-  const { error: insertError } = await supabase.from("requests").insert({
+  const basePayload = {
     customer_name: parsed.data.customer_name,
     contact: parsed.data.contact,
     service_id: service.id,
@@ -146,7 +161,24 @@ export async function submitRequestAction(
     details: parsed.data.details,
     deadline: parsedDeadline,
     status: "new",
-  });
+  };
+
+  // IMPORTANT: Never chain .select() after .insert() because anon only has INSERT permission
+  let insertError: { message?: string } | null = null;
+  if (user) {
+    const res = await supabase
+      .from("requests")
+      .insert({ ...basePayload, user_id: user.id });
+    insertError = res.error;
+    // Graceful fallback if migration adding requests.user_id hasn't been run yet
+    if (insertError && insertError.message?.includes("user_id")) {
+      const retry = await supabase.from("requests").insert(basePayload);
+      insertError = retry.error;
+    }
+  } else {
+    const res = await supabase.from("requests").insert(basePayload);
+    insertError = res.error;
+  }
 
   if (insertError) {
     return {
@@ -160,5 +192,279 @@ export async function submitRequestAction(
     status: "success",
     message:
       "Cảm ơn bạn đã gửi yêu cầu! Nhóm đã nhận thông tin và sẽ liên hệ lại với bạn sớm nhất.",
+  };
+}
+
+// ============================================================
+// CART ORDER + SEPAY QR CHECKOUT ACTION
+// ============================================================
+
+const cartOrderItemSchema = z.object({
+  serviceId: z.string().uuid("Gói dịch vụ không hợp lệ."),
+  addonIds: z.array(z.string().uuid()).default([]),
+  isRush: z.boolean().default(false),
+  quantity: z.number().int().min(1).max(20),
+});
+
+const createCartOrderSchema = z.object({
+  customer_name: z
+    .string()
+    .trim()
+    .min(1, "Vui lòng nhập họ tên của bạn.")
+    .max(100, "Họ tên không được vượt quá 100 ký tự."),
+  contact: z
+    .string()
+    .trim()
+    .min(3, "Vui lòng nhập Zalo, Instagram hoặc Email (ít nhất 3 ký tự).")
+    .max(200, "Thông tin liên hệ không được vượt quá 200 ký tự."),
+  details: z
+    .string()
+    .trim()
+    .max(5000, "Ghi chú không được vượt quá 5000 ký tự.")
+    .optional()
+    .default(""),
+  deadline: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  website: z.string().optional(),
+  items: z
+    .array(cartOrderItemSchema)
+    .min(1, "Giỏ hàng đang trống. Vui lòng chọn ít nhất 1 gói dịch vụ.")
+    .max(20, "Tối đa 20 mục trong một đơn hàng."),
+});
+
+export type CreateCartOrderInput = z.input<typeof createCartOrderSchema>;
+
+export interface CreateCartOrderResult {
+  status: "success" | "error";
+  message?: string;
+  paymentCode?: string;
+  totalVnd?: number;
+  qrUrl?: string;
+  bank?: string;
+  acc?: string;
+  holder?: string;
+  store?: string;
+}
+
+export async function createCartOrderAction(
+  input: CreateCartOrderInput,
+): Promise<CreateCartOrderResult> {
+  if (input.website && input.website.trim().length > 0) {
+    return {
+      status: "error",
+      message: "Yêu cầu không hợp lệ.",
+    };
+  }
+
+  const parsed = createCartOrderSchema.safeParse(input);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0]?.message;
+    return {
+      status: "error",
+      message: firstIssue || "Vui lòng kiểm tra lại thông tin đặt hàng.",
+    };
+  }
+
+  let parsedDeadline: string | null = null;
+  if (parsed.data.deadline) {
+    const dt = new Date(parsed.data.deadline);
+    if (Number.isNaN(dt.getTime())) {
+      return {
+        status: "error",
+        message: "Hạn chót không đúng định dạng ngày giờ.",
+      };
+    }
+    parsedDeadline = dt.toISOString();
+  }
+
+  // Local preview mode without Supabase keys: compute price from PREVIEW_SERVICES and return real SePay QR
+  if (!hasEnvVars) {
+    let previewTotal = 0;
+    for (const item of parsed.data.items) {
+      const svc = PREVIEW_SERVICES.find((s) => s.id === item.serviceId);
+      if (!svc || svc.price_type !== "fixed" || svc.price_vnd === null) {
+        return {
+          status: "error",
+          message: "Gói trong giỏ hàng không hợp lệ.",
+        };
+      }
+      const addonSum = svc.addons
+        .filter((a) => item.addonIds.includes(a.id))
+        .reduce((sum, a) => sum + a.price_vnd, 0);
+      const multiplier =
+        svc.allows_rush && item.isRush ? Number(svc.rush_multiplier || 2) : 1;
+      previewTotal +=
+        Math.round((svc.price_vnd + addonSum) * multiplier) * item.quantity;
+    }
+
+    const paymentCode = generatePaymentCode();
+    const cfg = getSepayConfig();
+    return {
+      status: "success",
+      paymentCode,
+      totalVnd: previewTotal,
+      qrUrl: buildSepayQrUrl({
+        amount: previewTotal,
+        des: paymentCode,
+        showinfo: true,
+      }),
+      bank: cfg.bank,
+      acc: cfg.acc,
+      holder: cfg.holder,
+      store: cfg.store,
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const serviceIds = Array.from(
+    new Set(parsed.data.items.map((item) => item.serviceId)),
+  );
+
+  const [servicesRes, addonsRes] = await Promise.all([
+    supabase
+      .from("services")
+      .select("id, name, price_type, price_vnd, allows_rush, rush_multiplier")
+      .eq("is_active", true)
+      .in("id", serviceIds),
+    supabase
+      .from("service_addons")
+      .select("id, service_id, name, price_vnd")
+      .eq("is_active", true)
+      .in("service_id", serviceIds),
+  ]);
+
+  if (servicesRes.error || !servicesRes.data) {
+    return {
+      status: "error",
+      message: "Không thể tải bảng giá từ hệ thống. Vui lòng thử lại.",
+    };
+  }
+
+  const serviceMap = new Map(servicesRes.data.map((s) => [s.id, s]));
+  const addonsByService = new Map<
+    string,
+    Array<{ id: string; service_id: string; name: string; price_vnd: number }>
+  >();
+
+  for (const addon of addonsRes.data ?? []) {
+    const list = addonsByService.get(addon.service_id) ?? [];
+    list.push(addon);
+    addonsByService.set(addon.service_id, list);
+  }
+
+  const computedItems: Array<{
+    service_id: string;
+    service_name: string;
+    addon_ids: string[];
+    addon_names: string[];
+    is_rush: boolean;
+    quantity: number;
+    unit_price_vnd: number;
+    line_total_vnd: number;
+  }> = [];
+
+  let totalVnd = 0;
+
+  for (const item of parsed.data.items) {
+    const svc = serviceMap.get(item.serviceId);
+    if (!svc || svc.price_type !== "fixed" || svc.price_vnd === null) {
+      return {
+        status: "error",
+        message:
+          "Một gói trong giỏ hàng không hỗ trợ thanh toán cố định hoặc đã ngừng mở.",
+      };
+    }
+
+    const serviceAddons = addonsByService.get(svc.id) ?? [];
+    const selectedAddons = serviceAddons.filter((a) =>
+      item.addonIds.includes(a.id),
+    );
+    const addonSum = selectedAddons.reduce((sum, a) => sum + a.price_vnd, 0);
+    const safeRush = svc.allows_rush ? item.isRush : false;
+    const multiplier = safeRush ? Number(svc.rush_multiplier || 2) : 1;
+    const unitPrice = Math.round((svc.price_vnd + addonSum) * multiplier);
+    const lineTotal = unitPrice * item.quantity;
+
+    totalVnd += lineTotal;
+    computedItems.push({
+      service_id: svc.id,
+      service_name: svc.name,
+      addon_ids: selectedAddons.map((a) => a.id),
+      addon_names: selectedAddons.map((a) => a.name),
+      is_rush: safeRush,
+      quantity: item.quantity,
+      unit_price_vnd: unitPrice,
+      line_total_vnd: lineTotal,
+    });
+  }
+
+  if (totalVnd <= 0) {
+    return {
+      status: "error",
+      message: "Tổng giá trị đơn hàng không hợp lệ.",
+    };
+  }
+
+  const dbClient = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const paymentCode = generatePaymentCode();
+  const orderId = crypto.randomUUID();
+
+  const { error: orderError } = await dbClient.from("orders").insert({
+    id: orderId,
+    payment_code: paymentCode,
+    user_id: user?.id ?? null,
+    customer_name: parsed.data.customer_name,
+    contact: parsed.data.contact,
+    details: parsed.data.details || null,
+    deadline: parsedDeadline,
+    total_vnd: totalVnd,
+    payment_status: "pending",
+  });
+
+  if (orderError) {
+    return {
+      status: "error",
+      message:
+        "Không thể tạo đơn hàng lúc này. Vui lòng đảm bảo đã chạy migration SQL bảng orders trên Supabase.",
+    };
+  }
+
+  const { error: itemsError } = await dbClient.from("order_items").insert(
+    computedItems.map((ci) => ({
+      order_id: orderId,
+      ...ci,
+    })),
+  );
+
+  if (itemsError) {
+    return {
+      status: "error",
+      message: "Đã tạo đơn nhưng chưa lưu được chi tiết gói. Vui lòng thử lại.",
+    };
+  }
+
+  const cfg = getSepayConfig();
+  const qrUrl = buildSepayQrUrl({
+    amount: totalVnd,
+    des: paymentCode,
+    showinfo: true,
+  });
+
+  return {
+    status: "success",
+    paymentCode,
+    totalVnd,
+    qrUrl,
+    bank: cfg.bank,
+    acc: cfg.acc,
+    holder: cfg.holder,
+    store: cfg.store,
   };
 }

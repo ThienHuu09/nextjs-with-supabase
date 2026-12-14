@@ -20,6 +20,7 @@ export function SignUpForm({
   className,
   ...props
 }: React.ComponentPropsWithoutRef<"div">) {
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [repeatPassword, setRepeatPassword] = useState("");
@@ -34,7 +35,7 @@ export function SignUpForm({
     setError(null);
 
     if (password !== repeatPassword) {
-      setError("Passwords do not match");
+      setError("Mật khẩu nhập lại không khớp.");
       setIsLoading(false);
       return;
     }
@@ -44,13 +45,20 @@ export function SignUpForm({
         email,
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/protected`,
+          emailRedirectTo: `${window.location.origin}/don-hang`,
+          data: {
+            full_name: fullName.trim() || undefined,
+          },
         },
       });
       if (error) throw error;
       router.push("/auth/sign-up-success");
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : "An error occurred");
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Đã xảy ra lỗi khi đăng ký. Vui lòng thử lại.",
+      );
     } finally {
       setIsLoading(false);
     }
@@ -60,18 +68,31 @@ export function SignUpForm({
     <div className={cn("flex flex-col gap-6", className)} {...props}>
       <Card>
         <CardHeader>
-          <CardTitle className="text-2xl">Sign up</CardTitle>
-          <CardDescription>Create a new account</CardDescription>
+          <CardTitle className="text-2xl">Đăng ký tài khoản</CardTitle>
+          <CardDescription>
+            Tạo tài khoản để lưu thông tin &amp; xem lại đơn hàng của bạn
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSignUp}>
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-5">
+              <div className="grid gap-2">
+                <Label htmlFor="full-name">Họ và tên</Label>
+                <Input
+                  id="full-name"
+                  type="text"
+                  placeholder="Ví dụ: Nguyễn Minh Anh"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                />
+              </div>
               <div className="grid gap-2">
                 <Label htmlFor="email">Email</Label>
                 <Input
                   id="email"
                   type="email"
-                  placeholder="m@example.com"
+                  placeholder="ban@example.com"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -79,37 +100,44 @@ export function SignUpForm({
               </div>
               <div className="grid gap-2">
                 <div className="flex items-center">
-                  <Label htmlFor="password">Password</Label>
+                  <Label htmlFor="password">Mật khẩu</Label>
                 </div>
                 <Input
                   id="password"
                   type="password"
                   required
+                  minLength={6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
               <div className="grid gap-2">
                 <div className="flex items-center">
-                  <Label htmlFor="repeat-password">Repeat Password</Label>
+                  <Label htmlFor="repeat-password">Nhập lại mật khẩu</Label>
                 </div>
                 <Input
                   id="repeat-password"
                   type="password"
                   required
+                  minLength={6}
                   value={repeatPassword}
                   onChange={(e) => setRepeatPassword(e.target.value)}
                 />
               </div>
               {error && <p className="text-sm text-red-500">{error}</p>}
               <Button type="submit" className="w-full" disabled={isLoading}>
-                {isLoading ? "Creating an account..." : "Sign up"}
+                {isLoading ? "Đang tạo tài khoản..." : "Đăng ký"}
               </Button>
             </div>
             <div className="mt-4 text-center text-sm">
-              Already have an account?{" "}
+              Đã có tài khoản?{" "}
               <Link href="/auth/login" className="underline underline-offset-4">
-                Login
+                Đăng nhập
+              </Link>
+            </div>
+            <div className="mt-2 text-center text-xs text-muted-foreground">
+              <Link href="/" className="underline underline-offset-4">
+                ← Quay về trang chủ
               </Link>
             </div>
           </form>
