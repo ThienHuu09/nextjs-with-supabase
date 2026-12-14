@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
   const admin = createAdminClient();
 
   const { data: order, error: findError } = await admin
-    .from("orders")
+    .from("cart_orders")
     .select("id, payment_code, total_vnd, payment_status, sepay_transaction_id")
     .eq("payment_code", paymentCode)
     .maybeSingle();
@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
   }
 
   const { error: updateError } = await admin
-    .from("orders")
+    .from("cart_orders")
     .update({
       payment_status: "paid",
       sepay_transaction_id: txId,

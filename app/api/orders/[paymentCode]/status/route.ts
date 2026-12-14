@@ -21,7 +21,7 @@ export async function GET(
   const db = hasAdminClientConfig() ? createAdminClient() : await createClient();
 
   const { data, error } = await db
-    .from("orders")
+    .from("cart_orders")
     .select("payment_code, payment_status, paid_at, total_vnd")
     .eq("payment_code", normalized)
     .maybeSingle();

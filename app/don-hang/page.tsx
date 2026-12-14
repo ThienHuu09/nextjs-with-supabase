@@ -18,9 +18,9 @@ async function OrderHistoryLoader() {
 
   const [ordersRes, requestsRes, servicesRes] = await Promise.all([
     supabase
-      .from("orders")
+      .from("cart_orders")
       .select(
-        "id, payment_code, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, sepay_transaction_id, paid_at, created_at, order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
+        "id, payment_code, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
       )
       .eq("user_id", user.id)
       .order("created_at", { ascending: false }),
@@ -40,7 +40,7 @@ async function OrderHistoryLoader() {
 
   const orders: OrderWithItems[] = (ordersRes.data ?? []).map((row) => ({
     ...(row as Omit<OrderWithItems, "order_items">),
-    order_items: ((row as { order_items?: OrderItem[] }).order_items ??
+    order_items: ((row as { cart_order_items?: OrderItem[] }).cart_order_items ??
       []) as OrderItem[],
   }));
 

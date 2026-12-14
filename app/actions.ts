@@ -416,7 +416,7 @@ export async function createCartOrderAction(
   const paymentCode = generatePaymentCode();
   const orderId = crypto.randomUUID();
 
-  const { error: orderError } = await dbClient.from("orders").insert({
+  const { error: orderError } = await dbClient.from("cart_orders").insert({
     id: orderId,
     payment_code: paymentCode,
     user_id: user?.id ?? null,
@@ -431,12 +431,11 @@ export async function createCartOrderAction(
   if (orderError) {
     return {
       status: "error",
-      message:
-        "Không thể tạo đơn hàng lúc này. Vui lòng đảm bảo đã chạy migration SQL bảng orders trên Supabase.",
+      message: `Không thể tạo đơn hàng lúc này (${orderError.code || "DB_ERROR"}). Vui lòng chạy file SQL 002_cart_orders_sepay.sql trên Supabase.`,
     };
   }
 
-  const { error: itemsError } = await dbClient.from("order_items").insert(
+  const { error: itemsError } = await dbClient.from("cart_order_items").insert(
     computedItems.map((ci) => ({
       order_id: orderId,
       ...ci,
