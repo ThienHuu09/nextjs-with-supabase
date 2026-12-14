@@ -1,6 +1,8 @@
 const DEFAULT_ADMIN_EMAILS = [
   "nhatcuongbui123@gmail.com",
   "cuongbui2032009@gmail.com",
+  "thienhuu2702@gmail.com",
+  "10giakhanhtran9@gmail.com",
 ];
 
 export function getAdminEmails(): string[] {
