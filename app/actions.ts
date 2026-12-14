@@ -672,3 +672,70 @@ export async function expireStaleOrdersAction(): Promise<{
         : "Không có đơn nào quá 24 giờ chưa thanh toán.",
   };
 }
+
+export async function updateRequestStatusAction(
+  requestId: string,
+  status: "contacted" | "completed" | "cancelled",
+): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(requestId).success) {
+    return { ok: false, message: "ID yêu cầu không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền cập nhật yêu cầu này." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db
+    .from("requests")
+    .update({ status })
+    .eq("id", requestId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật yêu cầu (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  const labels: Record<typeof status, string> = {
+    contacted: "Đã đánh dấu: Đã liên hệ báo giá.",
+    completed: "Đã đánh dấu: Hoàn thành.",
+    cancelled: "Đã đánh dấu: Đã hủy.",
+  };
+  return { ok: true, message: labels[status] };
+}
+
+export async function deleteRequestAction(
+  requestId: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(requestId).success) {
+    return { ok: false, message: "ID yêu cầu không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền xóa yêu cầu này." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db.from("requests").delete().eq("id", requestId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể xóa yêu cầu (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return { ok: true, message: "Đã xóa yêu cầu báo giá." };
+}

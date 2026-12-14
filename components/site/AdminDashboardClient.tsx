@@ -20,7 +20,9 @@ import {
 import {
   cancelOrderAction,
   confirmOrderPaidAction,
+  deleteRequestAction,
   expireStaleOrdersAction,
+  updateRequestStatusAction,
 } from "@/app/actions";
 import { formatVnd } from "@/lib/format";
 import type { CustomerRequest, OrderWithItems } from "@/lib/types";
@@ -49,7 +51,7 @@ function isOlderThan24h(iso: string): boolean {
 export function AdminDashboardClient({
   adminEmail,
   orders: initialOrders,
-  requests,
+  requests: initialRequests,
 }: {
   adminEmail: string;
   orders: OrderWithItems[];
@@ -57,10 +59,12 @@ export function AdminDashboardClient({
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<OrderWithItems[]>(initialOrders);
+  const [requests, setRequests] = useState<CustomerRequest[]>(initialRequests);
   const [filter, setFilter] = useState<"all" | "pending" | "paid" | "closed">(
     "pending",
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [cleaningStale, setCleaningStale] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -153,6 +157,43 @@ export function AdminDashboardClient({
           : o,
       ),
     );
+    startRefresh(() => router.refresh());
+  };
+
+  const handleUpdateRequestStatus = async (
+    reqId: string,
+    status: "contacted" | "completed" | "cancelled",
+  ) => {
+    setBusyReqId(reqId);
+    setFeedback(null);
+    const res = await updateRequestStatusAction(reqId, status);
+    setBusyReqId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setFeedback({ type: "success", text: res.message });
+    setRequests((prev) =>
+      prev.map((r) => (r.id === reqId ? { ...r, status } : r)),
+    );
+    startRefresh(() => router.refresh());
+  };
+
+  const handleDeleteRequest = async (reqId: string) => {
+    setBusyReqId(reqId);
+    setFeedback(null);
+    const res = await deleteRequestAction(reqId);
+    setBusyReqId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setFeedback({ type: "success", text: res.message });
+    setRequests((prev) => prev.filter((r) => r.id !== reqId));
     startRefresh(() => router.refresh());
   };
 
@@ -459,33 +500,102 @@ export function AdminDashboardClient({
           </div>
         ) : (
           <div className="space-y-3">
-            {requests.map((req) => (
-              <div
-                key={req.id}
-                className="glass-surface rounded-3xl p-5 text-sm"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-white">
-                      {req.customer_name}
-                    </span>{" "}
-                    ·{" "}
-                    <span className="text-[var(--brand-a4)]">
-                      {req.contact}
-                    </span>
+            {requests.map((req) => {
+              const isReqBusy = busyReqId === req.id;
+              const statusLabel =
+                req.status === "completed"
+                  ? "Hoàn thành"
+                  : req.status === "contacted"
+                    ? "Đã liên hệ"
+                    : req.status === "cancelled"
+                      ? "Đã hủy"
+                      : "Mới";
+              return (
+                <div
+                  key={req.id}
+                  className="glass-surface rounded-3xl p-5 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-white">
+                        {req.customer_name}
+                      </span>{" "}
+                      ·{" "}
+                      <span className="text-[var(--brand-a4)]">
+                        {req.contact}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full border border-[var(--brand-line)] bg-white/[0.06] px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-a4)]">
+                        {req.service_name || "Báo giá"}
+                      </span>
+                      <span
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 text-xs font-bold",
+                          req.status === "completed"
+                            ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                            : req.status === "contacted"
+                              ? "border-sky-400/40 bg-sky-500/15 text-sky-200"
+                              : "border-amber-400/40 bg-amber-500/15 text-amber-200",
+                        )}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
                   </div>
-                  <span className="rounded-full border border-[var(--brand-line)] bg-white/[0.06] px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-a4)]">
-                    {req.service_name || "Báo giá"}
-                  </span>
+                  <p className="mt-2 text-xs leading-relaxed text-[var(--brand-mu)]">
+                    {req.details}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brand-line)] pt-3">
+                    <span className="text-[11px] text-[var(--brand-mu)]/80">
+                      Gửi lúc {formatDateTimeVi(req.created_at)}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {req.status !== "contacted" &&
+                        req.status !== "completed" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isReqBusy}
+                            onClick={() =>
+                              handleUpdateRequestStatus(req.id, "contacted")
+                            }
+                            className="h-9 rounded-xl border-sky-400/35 bg-sky-500/10 px-3 text-xs font-bold text-sky-200 hover:bg-sky-500/20"
+                          >
+                            Đã liên hệ
+                          </Button>
+                        )}
+                      {req.status !== "completed" && (
+                        <Button
+                          type="button"
+                          disabled={isReqBusy}
+                          onClick={() =>
+                            handleUpdateRequestStatus(req.id, "completed")
+                          }
+                          className="h-9 rounded-xl bg-emerald-400 px-3 text-xs font-extrabold text-[#070A1A] hover:bg-emerald-300"
+                        >
+                          Hoàn thành
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isReqBusy}
+                        onClick={() => handleDeleteRequest(req.id)}
+                        className="h-9 rounded-xl border-red-400/35 bg-red-500/10 px-3 text-xs font-bold text-red-200 hover:bg-red-500/20"
+                      >
+                        {isReqBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>Xóa</span>
+                      </Button>
+                    </div>
+                  </div>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-[var(--brand-mu)]">
-                  {req.details}
-                </p>
-                <p className="mt-2 text-[11px] text-[var(--brand-mu)]/80">
-                  Gửi lúc {formatDateTimeVi(req.created_at)}
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
