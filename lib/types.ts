@@ -70,6 +70,11 @@ export interface CartItem {
 }
 
 export type PaymentStatus = "pending" | "paid" | "expired" | "cancelled";
+export type FulfillmentStatus =
+  | "waiting_payment"
+  | "in_progress"
+  | "delivered"
+  | "cancelled";
 
 export interface OrderItem {
   id: string;
@@ -95,6 +100,9 @@ export interface Order {
   deadline: string | null;
   total_vnd: number;
   payment_status: PaymentStatus;
+  fulfillment_status?: FulfillmentStatus;
+  delivery_url?: string | null;
+  delivered_at?: string | null;
   sepay_transaction_id: string | null;
   paid_at: string | null;
   created_at: string;

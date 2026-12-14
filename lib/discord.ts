@@ -166,3 +166,37 @@ export async function notifyCustomerTransferred(params: {
     fields,
   });
 }
+
+export async function notifyOrderDelivered(params: {
+  paymentCode: string;
+  customerName?: string | null;
+  contact?: string | null;
+  deliveryUrl: string;
+  deliveredBy?: string | null;
+}): Promise<void> {
+  const fields: DiscordField[] = [
+    { name: "Mã đơn", value: `\`${params.paymentCode}\``, inline: true },
+  ];
+
+  if (params.customerName) {
+    fields.push({ name: "Khách hàng", value: params.customerName, inline: true });
+  }
+  if (params.contact) {
+    fields.push({ name: "Liên hệ", value: params.contact, inline: true });
+  }
+  if (params.deliveredBy) {
+    fields.push({ name: "Người giao", value: params.deliveredBy, inline: true });
+  }
+  fields.push({
+    name: "Link thành phẩm đã trả khách",
+    value: params.deliveryUrl,
+  });
+
+  await sendDiscordEmbed({
+    title: "🎉 Đã giao bài thành công!",
+    description:
+      "Đơn hàng đã hoàn tất và hiển thị nút tải bài trong trang Đơn hàng của khách.",
+    color: 0xa855f7,
+    fields,
+  });
+}

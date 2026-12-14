@@ -3,7 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogIn, LogOut, Package, ShoppingBag } from "lucide-react";
+import {
+  LogIn,
+  LogOut,
+  Package,
+  ShieldCheck,
+  ShoppingBag,
+  User,
+} from "lucide-react";
+import { isAdminEmail } from "@/lib/admin-auth";
 import { createClient } from "@/lib/supabase/client";
 import { hasEnvVars } from "@/lib/utils";
 import { useCart } from "./CartProvider";
@@ -17,7 +25,7 @@ export function NavbarAuthSlot({
 }) {
   const { itemCount, openCart } = useCart();
   const router = useRouter();
-  const [profile, setProfile] = useState<{ email: string; fullName: string | null; avatarUrl: string | null } | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -26,36 +34,22 @@ export function NavbarAuthSlot({
       return;
     }
     const supabase = createClient();
-    const loadProfile = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        setProfile(null);
-        setLoaded(true);
-        return;
-      }
-      const { data } = await supabase.from("profiles").select("full_name, avatar_url, email").eq("id", user.id).maybeSingle();
-      setProfile({
-        email: data?.email ?? user.email ?? "",
-        fullName: data?.full_name ?? user.user_metadata?.full_name ?? user.user_metadata?.name ?? null,
-        avatarUrl: data?.avatar_url ?? user.user_metadata?.avatar_url ?? user.user_metadata?.picture ?? null,
-      });
+    supabase.auth.getUser().then(({ data }) => {
+      setUserEmail(data.user?.email ?? null);
       setLoaded(true);
-    };
-    void loadProfile();
+    });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!session?.user) {
-        setProfile(null);
-        setLoaded(true);
-      } else {
-        window.setTimeout(() => { void loadProfile(); }, 0);
-      }
+      setUserEmail(session?.user?.email ?? null);
+      setLoaded(true);
     });
 
     return () => subscription.unsubscribe();
   }, []);
+
+  const isAdmin = isAdminEmail(userEmail);
 
   const handleLogout = async () => {
     const supabase = createClient();
@@ -84,19 +78,32 @@ export function NavbarAuthSlot({
           </span>
         </button>
 
-        {loaded && profile ? (
+        {loaded && userEmail ? (
           <>
+            {isAdmin && (
+              <Link
+                href="/admin"
+                onClick={onNavigate}
+                className="flex min-h-[46px] items-center justify-between rounded-2xl border border-emerald-400/35 bg-emerald-500/15 px-4 text-base font-bold text-emerald-200 hover:bg-emerald-500/25"
+              >
+                <span className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                  <span>Trang Quản trị (Admin)</span>
+                </span>
+                <span className="text-xs">→</span>
+              </Link>
+            )}
             <Link
               href="/don-hang"
               onClick={onNavigate}
               className="flex min-h-[46px] items-center justify-between rounded-2xl px-4 text-base font-medium text-[var(--brand-tx)] hover:bg-white/10"
             >
               <span className="flex items-center gap-2.5">
-                {profile.avatarUrl ? <img src={profile.avatarUrl} alt="" className="h-7 w-7 rounded-full object-cover" /> : <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--brand-a4)] text-xs font-bold text-[var(--brand-ink)]">{(profile.fullName || profile.email || "?").charAt(0).toUpperCase()}</span>}
+                <Package className="h-4 w-4 text-[var(--brand-a4)]" />
                 <span>Đơn hàng của tôi</span>
               </span>
               <span className="max-w-[140px] truncate text-xs text-[var(--brand-mu)]">
-                {profile.fullName || profile.email}
+                {userEmail}
               </span>
             </Link>
             <button
@@ -139,19 +146,28 @@ export function NavbarAuthSlot({
         )}
       </button>
 
-      {loaded && profile ? (
+      {loaded && userEmail ? (
         <div className="hidden items-center gap-1 md:flex">
+          {isAdmin && (
+            <Link
+              href="/admin"
+              className="inline-flex h-10 items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-200 transition-colors hover:bg-emerald-400 hover:text-[#070A1A]"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Admin</span>
+            </Link>
+          )}
           <Link
             href="/don-hang"
             className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--brand-line)] bg-[rgba(169,155,255,0.12)] px-3.5 text-xs font-semibold text-[var(--brand-a4)] transition-colors hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"
           >
-            {profile.avatarUrl ? <img src={profile.avatarUrl} alt="" className="h-6 w-6 rounded-full object-cover" /> : <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand-a4)] text-[10px] font-bold text-[var(--brand-ink)]">{(profile.fullName || profile.email || "?").charAt(0).toUpperCase()}</span>}
-            <span className="max-w-[100px] truncate">{profile.fullName || profile.email}</span>
+            <User className="h-3.5 w-3.5" />
+            <span>Đơn hàng</span>
           </Link>
           <button
             type="button"
             onClick={handleLogout}
-            title={`Đăng xuất (${profile.email})`}
+            title={`Đăng xuất (${userEmail})`}
             aria-label="Đăng xuất"
             className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--brand-line)] bg-white/[0.04] text-[var(--brand-mu)] transition-colors hover:bg-red-500/15 hover:text-red-300"
           >

@@ -46,9 +46,10 @@ export function ServicesAndRequestClient({
   );
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
-  // Form state for #gui-yeu-cau (quote services or direct custom request)
-  const defaultQuoteOrFirst =
-    services.find((s) => s.price_type === "quote")?.id ?? services[0]?.id ?? "";
+  // Form state for #gui-yeu-cau: ONLY quote-based services (Poster, CAD 3D) to avoid confusion with fixed Cart packages
+  const quoteServices = services.filter((s) => s.price_type === "quote");
+  const formServices = quoteServices.length > 0 ? quoteServices : services;
+  const defaultQuoteOrFirst = formServices[0]?.id ?? "";
   const [selectedServiceId, setSelectedServiceId] =
     useState<string>(defaultQuoteOrFirst);
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
@@ -89,7 +90,7 @@ export function ServicesAndRequestClient({
   }, []);
 
   const selectedService =
-    services.find((s) => s.id === selectedServiceId) ?? services[0];
+    formServices.find((s) => s.id === selectedServiceId) ?? formServices[0];
 
   const getCardConfig = (serviceId: string): CardConfig =>
     cardConfigs[serviceId] ?? { addonIds: [], isRush: false };
@@ -472,11 +473,12 @@ export function ServicesAndRequestClient({
                 Báo giá &amp; Tư vấn riêng
               </span>
               <h2 className="mt-3 font-display text-3xl font-extrabold text-[var(--brand-tx)] sm:text-5xl">
-                Gửi yêu cầu
+                Yêu cầu báo giá
               </h2>
               <p className="mx-auto mt-3 max-w-xl text-sm text-[var(--brand-mu)] sm:text-base">
-                Dùng cho Poster, Bản vẽ CAD 3D hoặc khi bạn cần trao đổi trước
-                khi thanh toán. Nhóm sẽ phản hồi qua Zalo, Instagram hoặc Email.
+                Dành riêng cho <strong>Poster</strong> và{" "}
+                <strong>Bản vẽ CAD 3D</strong> (các gói Slide có giá sẵn vui
+                lòng bấm <strong>Thêm vào giỏ hàng</strong> ở bảng giá phía trên).
               </p>
             </div>
           </ScrollReveal>
@@ -594,7 +596,7 @@ export function ServicesAndRequestClient({
                     required
                     className="h-12 w-full rounded-xl border border-[var(--brand-line)] bg-[#110F33] px-4 text-base text-white focus:outline-none focus:ring-2 focus:ring-[var(--brand-a4)]"
                   >
-                    {services.map((svc) => (
+                    {formServices.map((svc) => (
                       <option
                         key={svc.id}
                         value={svc.id}

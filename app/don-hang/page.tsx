@@ -20,7 +20,7 @@ async function OrderHistoryLoader() {
     supabase
       .from("cart_orders")
       .select(
-        "id, payment_code, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
+        "id, payment_code, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, fulfillment_status, delivery_url, delivered_at, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
       )
       .eq("user_id", user.id)
       .order("created_at", { ascending: false }),

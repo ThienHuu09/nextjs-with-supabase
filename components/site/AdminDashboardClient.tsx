@@ -9,10 +9,12 @@ import {
   Ban,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileText,
   Loader2,
   Package,
   RefreshCw,
+  Send,
   ShieldCheck,
   Trash2,
   Zap,
@@ -21,9 +23,11 @@ import {
   cancelOrderAction,
   confirmOrderPaidAction,
   deleteRequestAction,
+  deliverOrderAction,
   expireStaleOrdersAction,
   updateRequestStatusAction,
 } from "@/app/actions";
+import { Input } from "@/components/ui/input";
 import { formatVnd } from "@/lib/format";
 import type { CustomerRequest, OrderWithItems } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -65,6 +69,12 @@ export function AdminDashboardClient({
   );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
+  const [deliveryInputs, setDeliveryInputs] = useState<Record<string, string>>(
+    () =>
+      Object.fromEntries(
+        initialOrders.map((o) => [o.id, o.delivery_url ?? ""]),
+      ),
+  );
   const [cleaningStale, setCleaningStale] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -110,7 +120,36 @@ export function AdminDashboardClient({
           ? {
               ...o,
               payment_status: "paid",
+              fulfillment_status: "in_progress",
               paid_at: new Date().toISOString(),
+            }
+          : o,
+      ),
+    );
+    startRefresh(() => router.refresh());
+  };
+
+  const handleDeliverOrder = async (orderId: string) => {
+    const url = (deliveryInputs[orderId] ?? "").trim();
+    setBusyId(orderId);
+    setFeedback(null);
+    const res = await deliverOrderAction({ orderId, deliveryUrl: url });
+    setBusyId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setFeedback({ type: "success", text: res.message });
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              fulfillment_status: "delivered",
+              delivery_url: url,
+              delivered_at: new Date().toISOString(),
             }
           : o,
       ),
@@ -361,10 +400,21 @@ export function AdminDashboardClient({
                           {order.payment_code}
                         </span>
                         {isPaid ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Đã thanh toán
-                          </span>
+                          <>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Đã thanh toán
+                            </span>
+                            {order.fulfillment_status === "delivered" ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-purple-400/40 bg-purple-500/15 px-2.5 py-0.5 text-xs font-bold text-purple-200">
+                                🎉 Đã giao bài
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-200">
+                                Đang làm bài
+                              </span>
+                            )}
+                          </>
                         ) : isPending ? (
                           <>
                             <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-200">
@@ -478,6 +528,56 @@ export function AdminDashboardClient({
                           </>
                         )}
                       </Button>
+                    </div>
+                  )}
+
+                  {isPaid && (
+                    <div className="mt-4 rounded-2xl border border-[var(--brand-line)] bg-white/[0.03] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-white">
+                        <span>Trả đơn cho khách (Link Canva / Drive / HTML / Onshape)</span>
+                        {order.delivery_url && (
+                          <a
+                            href={order.delivery_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[var(--brand-a4)] underline underline-offset-4 hover:text-white"
+                          >
+                            <span>Mở link đã giao</span>
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )}
+                      </div>
+                      <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          type="url"
+                          value={deliveryInputs[order.id] ?? ""}
+                          onChange={(e) =>
+                            setDeliveryInputs((prev) => ({
+                              ...prev,
+                              [order.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="https://drive.google.com/... hoặc link Canva / HTML / Onshape"
+                          className="h-11 flex-1 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-sm text-white placeholder:text-[var(--brand-mu)]/60"
+                        />
+                        <Button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleDeliverOrder(order.id)}
+                          className="min-h-[44px] shrink-0 rounded-xl bg-[var(--brand-a4)] px-4 text-sm font-extrabold text-[var(--brand-ink)] hover:bg-white disabled:opacity-60"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Send className="h-4 w-4" />
+                          )}
+                          <span>
+                            {order.delivery_url
+                              ? "Cập nhật link giao"
+                              : "Giao bài cho khách"}
+                          </span>
+                        </Button>
+                      </div>
                     </div>
                   )}
                 </div>

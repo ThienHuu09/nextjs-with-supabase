@@ -6,6 +6,7 @@ import {
   notifyCustomerTransferred,
   notifyNewCartOrder,
   notifyNewQuoteRequest,
+  notifyOrderDelivered,
   notifyOrderPaid,
 } from "@/lib/discord";
 import { PREVIEW_SERVICES } from "@/lib/preview-data";
@@ -569,6 +570,7 @@ export async function confirmOrderPaidAction(orderId: string): Promise<{
     .from("cart_orders")
     .update({
       payment_status: "paid",
+      fulfillment_status: "in_progress",
       sepay_transaction_id: txId,
       paid_at: new Date().toISOString(),
     })
@@ -617,7 +619,7 @@ export async function cancelOrderAction(orderId: string): Promise<{
 
   const { error } = await db
     .from("cart_orders")
-    .update({ payment_status: "cancelled" })
+    .update({ payment_status: "cancelled", fulfillment_status: "cancelled" })
     .eq("id", orderId)
     .eq("payment_status", "pending");
 
@@ -650,7 +652,7 @@ export async function expireStaleOrdersAction(): Promise<{
 
   const { data, error } = await db
     .from("cart_orders")
-    .update({ payment_status: "expired" })
+    .update({ payment_status: "expired", fulfillment_status: "cancelled" })
     .eq("payment_status", "pending")
     .lt("created_at", cutoffIso)
     .select("id");
@@ -738,4 +740,72 @@ export async function deleteRequestAction(
   }
 
   return { ok: true, message: "Đã xóa yêu cầu báo giá." };
+}
+
+export async function deliverOrderAction(params: {
+  orderId: string;
+  deliveryUrl: string;
+}): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(params.orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const trimmedUrl = params.deliveryUrl.trim();
+  if (!/^https?:\/\/.+/i.test(trimmedUrl)) {
+    return {
+      ok: false,
+      message:
+        "Vui lòng dán link thành phẩm hợp lệ bắt đầu bằng https:// (Canva, Google Drive, HTML, Onshape...).",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền giao bài đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: order, error: findErr } = await db
+    .from("cart_orders")
+    .select("id, payment_code, customer_name, contact")
+    .eq("id", params.orderId)
+    .maybeSingle();
+
+  if (findErr || !order) {
+    return { ok: false, message: "Không tìm thấy đơn hàng." };
+  }
+
+  const { error: updateErr } = await db
+    .from("cart_orders")
+    .update({
+      fulfillment_status: "delivered",
+      delivery_url: trimmedUrl,
+      delivered_at: new Date().toISOString(),
+    })
+    .eq("id", order.id);
+
+  if (updateErr) {
+    return {
+      ok: false,
+      message: `Không thể lưu link giao bài (${updateErr.code || "DB_ERROR"}).`,
+    };
+  }
+
+  await notifyOrderDelivered({
+    paymentCode: order.payment_code,
+    customerName: order.customer_name,
+    contact: order.contact,
+    deliveryUrl: trimmedUrl,
+    deliveredBy: user.email,
+  });
+
+  return {
+    ok: true,
+    message: `Đã giao bài cho đơn ${order.payment_code}! Khách có thể tải ngay trong mục Đơn hàng.`,
+  };
 }
