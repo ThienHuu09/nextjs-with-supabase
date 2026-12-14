@@ -6,6 +6,7 @@ import { HomeSkeleton } from "@/components/site/HomeSkeleton";
 import { MembersSection } from "@/components/site/MembersSection";
 import { Navbar } from "@/components/site/Navbar";
 import { ServicesAndRequestClient } from "@/components/site/ServicesAndRequestClient";
+import { SlideShowcaseSection } from "@/components/site/SlideShowcaseSection";
 import { PREVIEW_MEMBERS, PREVIEW_SERVICES } from "@/lib/preview-data";
 import { hasEnvVars } from "@/lib/utils";
 
@@ -27,6 +28,7 @@ export default function Home() {
               </div>
             </div>
             <MembersSection members={PREVIEW_MEMBERS} />
+            <SlideShowcaseSection />
             <ServicesAndRequestClient services={PREVIEW_SERVICES} />
           </>
         ) : (

@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { notifyNewCartOrder, notifyNewQuoteRequest } from "@/lib/discord";
 import { PREVIEW_SERVICES } from "@/lib/preview-data";
 import { buildSepayQrUrl, generatePaymentCode, getSepayConfig } from "@/lib/sepay";
 import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
@@ -122,7 +123,7 @@ export async function submitRequestAction(
   // Verify service exists & is active on the server
   const { data: service, error: serviceError } = await supabase
     .from("services")
-    .select("id, allows_rush")
+    .select("id, name, allows_rush")
     .eq("id", parsed.data.service_id)
     .eq("is_active", true)
     .maybeSingle();
@@ -187,6 +188,15 @@ export async function submitRequestAction(
         "Không thể gửi yêu cầu lúc này do lỗi kết nối. Bạn vui lòng thử lại sau ít phút.",
     };
   }
+
+  await notifyNewQuoteRequest({
+    customerName: parsed.data.customer_name,
+    contact: parsed.data.contact,
+    serviceName: service.name || "Dịch vụ theo yêu cầu",
+    isRush: safeIsRush,
+    details: parsed.data.details,
+    deadline: parsed.data.deadline ?? null,
+  });
 
   return {
     status: "success",
@@ -454,6 +464,21 @@ export async function createCartOrderAction(
     amount: totalVnd,
     des: paymentCode,
     showinfo: true,
+  });
+
+  await notifyNewCartOrder({
+    paymentCode,
+    customerName: parsed.data.customer_name,
+    contact: parsed.data.contact,
+    totalVnd,
+    itemsSummary: computedItems
+      .map(
+        (i) =>
+          `• ${i.service_name} × ${i.quantity}${i.addon_names.length ? ` (+${i.addon_names.join(", ")})` : ""}${i.is_rush ? " [Gấp]" : ""}`,
+      )
+      .join("\n"),
+    details: parsed.data.details || null,
+    deadline: parsed.data.deadline ?? null,
   });
 
   return {

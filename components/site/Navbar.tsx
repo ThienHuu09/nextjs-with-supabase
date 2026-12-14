@@ -8,6 +8,7 @@ import { NavbarAuthSlot } from "./NavbarAuthSlot";
 const NAV_ITEMS = [
   { href: "#gioi-thieu", label: "Giới thiệu" },
   { href: "#thanh-vien", label: "Thành viên" },
+  { href: "#mau-slide", label: "Mẫu slide" },
   { href: "#dich-vu", label: "Dịch vụ & Giá" },
   { href: "#gui-yeu-cau", label: "Gửi yêu cầu" },
 ];

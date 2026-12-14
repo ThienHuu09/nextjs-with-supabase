@@ -73,7 +73,8 @@ export function buildSepayQrUrl(params: {
   return `https://vietqr.app/img?${search.toString()}`;
 }
 
-const PAYMENT_CODE_REGEX = /\b(SLIDE[A-Z0-9]{6})\b/i;
+// Vietnamese banks often concatenate prefixes/suffixes without spaces around transfer memos
+const PAYMENT_CODE_REGEX = /(SLIDE[A-Z0-9]{6})/i;
 
 export function extractPaymentCode(content: string | null | undefined): string | null {
   if (!content) return null;

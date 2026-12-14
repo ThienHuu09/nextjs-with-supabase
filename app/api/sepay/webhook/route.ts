@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { notifyOrderPaid } from "@/lib/discord";
 import { extractPaymentCode } from "@/lib/sepay";
 import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
 
@@ -19,8 +20,9 @@ interface SepayWebhookPayload {
 function verifyApiKey(request: NextRequest, expectedSecret: string): boolean {
   const authHeader = request.headers.get("authorization") ?? "";
   const xApiKey = request.headers.get("x-api-key") ?? "";
+  const querySecret = request.nextUrl.searchParams.get("secret") ?? "";
 
-  let provided = xApiKey.trim();
+  let provided = xApiKey.trim() || querySecret.trim();
   if (!provided && authHeader) {
     const match = authHeader.match(/^(?:Apikey|Bearer)\s+(.+)$/i);
     provided = match ? match[1].trim() : authHeader.trim();
@@ -92,7 +94,9 @@ export async function POST(request: NextRequest) {
 
   const { data: order, error: findError } = await admin
     .from("cart_orders")
-    .select("id, payment_code, total_vnd, payment_status, sepay_transaction_id")
+    .select(
+      "id, payment_code, customer_name, contact, total_vnd, payment_status, sepay_transaction_id",
+    )
     .eq("payment_code", paymentCode)
     .maybeSingle();
 
@@ -140,6 +144,15 @@ export async function POST(request: NextRequest) {
       { status: 500 },
     );
   }
+
+  await notifyOrderPaid({
+    paymentCode,
+    customerName: order.customer_name,
+    contact: order.contact,
+    totalVnd: order.total_vnd,
+    transferAmount,
+    txId,
+  });
 
   return NextResponse.json({
     success: true,
