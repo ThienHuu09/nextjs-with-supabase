@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
   title: "Slide & Design Studio | Làm slide gọn gàng, đẹp mắt, giao đúng hẹn",
   description:
-    "Dịch vụ thiết kế slide thuyết trình, poster và bản vẽ CAD 3D chuyên nghiệp từ nhóm 3 sinh viên AI & Robotics. Bảo hành chỉnh sửa 24h.",
+    "Dịch vụ thiết kế slide thuyết trình, poster và bản vẽ CAD 3D chuyên nghiệp từ nhóm 3 học sinh AI & Robotics. Bảo hành chỉnh sửa 24h.",
 };
 
 const beVietnamPro = Be_Vietnam_Pro({

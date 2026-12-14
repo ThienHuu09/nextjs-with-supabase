@@ -36,7 +36,7 @@ export function MembersSection({
               </h2>
             </div>
             <p className="max-w-md text-sm text-[var(--brand-mu)] sm:text-base">
-              Ba sinh viên với thế mạnh AI, Robotics, Truyền thông và Thiết kế.
+              Ba học sinh với thế mạnh AI, Robotics, Truyền thông và Thiết kế.
               Lật thẻ hoặc bấm mở rộng để xem chi tiết giới thiệu và thành tích.
             </p>
           </div>

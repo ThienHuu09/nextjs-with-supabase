@@ -254,7 +254,7 @@ export function SlideShowcaseSection() {
 
                 <ul className="mt-3 list-disc space-y-1.5 pl-4 font-serif text-[10px] leading-snug text-zinc-800 sm:mt-4 sm:space-y-2.5 sm:text-sm">
                   <li>
-                    Hiệu quả thuyết trình của sinh viên thường bị giảm mạnh khi
+                    Hiệu quả thuyết trình của học sinh thường bị giảm mạnh khi
                     đưa quá nhiều đoạn văn bản dài trực tiếp từ file Word sang
                     PowerPoint mà không tách ý chính hay phân cấp chữ.
                   </li>
