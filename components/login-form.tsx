@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { GoogleSignInButton } from "@/components/google-sign-in-button";
 
 type AuthMode = "email-direct" | "password";
 
@@ -114,6 +115,10 @@ export function LoginForm({
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="mb-5 space-y-4">
+            <GoogleSignInButton />
+            <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" /><span>hoặc</span><span className="h-px flex-1 bg-border" /></div>
+          </div>
           {/* Mode switcher */}
           <div className="mb-6 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-muted/40 p-1">
             <button

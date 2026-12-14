@@ -71,13 +71,19 @@ export function ServicesAndRequestClient({
       return;
     }
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => {
+    supabase.auth.getUser().then(async ({ data }) => {
       const user = data.user;
       if (user) {
-        const name =
-          (user.user_metadata?.full_name as string | undefined) || "";
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("full_name, email")
+          .eq("id", user.id)
+          .maybeSingle();
+        const name = profile?.full_name ||
+          (user.user_metadata?.full_name as string | undefined) ||
+          (user.user_metadata?.name as string | undefined) || "";
         if (name) setDefaultCustomerName(name);
-        if (user.email) setDefaultContact(user.email);
+        if (profile?.email || user.email) setDefaultContact(profile?.email || user.email || "");
       }
     });
   }, []);

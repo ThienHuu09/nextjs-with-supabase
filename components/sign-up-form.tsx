@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -74,6 +75,10 @@ export function SignUpForm({
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="mb-5 space-y-4">
+            <GoogleSignInButton />
+            <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" /><span>hoặc</span><span className="h-px flex-1 bg-border" /></div>
+          </div>
           <form onSubmit={handleSignUp}>
             <div className="flex flex-col gap-5">
               <div className="grid gap-2">
