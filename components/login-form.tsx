@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, KeyRound, Mail } from "lucide-react";
+import { createClient as createRawSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -61,23 +62,36 @@ export function LoginForm({
 
   const handleSendMagicLink = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const supabase = createClient();
     setIsLoading(true);
     setError(null);
     setInfoMessage(null);
 
     try {
-      const { error } = await supabase.auth.signInWithOtp({
+      // Use implicit flow so Magic Link works across ANY device/browser (e.g. Mac -> iPhone Gmail)
+      const implicitClient = createRawSupabaseClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+        {
+          auth: {
+            flowType: "implicit",
+            persistSession: false,
+            autoRefreshToken: false,
+            detectSessionInUrl: false,
+          },
+        },
+      );
+
+      const { error } = await implicitClient.auth.signInWithOtp({
         email: email.trim(),
         options: {
           shouldCreateUser: true,
-          emailRedirectTo: `${window.location.origin}/auth/confirm?next=/don-hang`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=/don-hang`,
         },
       });
       if (error) throw error;
       setOtpSent(true);
       setInfoMessage(
-        "Đã gửi email đăng nhập! Bấm link trong email trên cùng trình duyệt/thiết bị này, hoặc nếu xem email trên điện thoại khác thì nhập mã 6 số bên dưới.",
+        "Đã gửi link đăng nhập tới hộp thư của bạn! Bạn có thể bấm link từ điện thoại hay máy tính đều vào thẳng tài khoản.",
       );
     } catch (err: unknown) {
       setError(
