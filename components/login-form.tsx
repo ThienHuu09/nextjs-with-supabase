@@ -27,8 +27,7 @@ export function LoginForm({
   const [mode, setMode] = useState<AuthMode>("email-direct");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [otpCode, setOtpCode] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -89,51 +88,15 @@ export function LoginForm({
         },
       });
       if (error) throw error;
-      setOtpSent(true);
+      setLinkSent(true);
       setInfoMessage(
-        "Đã gửi link đăng nhập tới hộp thư của bạn! Bạn có thể bấm link từ điện thoại hay máy tính đều vào thẳng tài khoản.",
+        "Đã gửi email đăng nhập! Hãy mở hộp thư (kiểm tra cả mục Quảng cáo/Spam nếu chưa thấy) và bấm nút Log In trong email — dùng được trên cả điện thoại lẫn máy tính.",
       );
     } catch (err: unknown) {
       setError(
         err instanceof Error
           ? err.message
           : "Không thể gửi email đăng nhập. Vui lòng thử lại.",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const supabase = createClient();
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const cleanEmail = email.trim();
-      const cleanToken = otpCode.trim();
-      let { error } = await supabase.auth.verifyOtp({
-        email: cleanEmail,
-        token: cleanToken,
-        type: "email",
-      });
-      if (error) {
-        const retry = await supabase.auth.verifyOtp({
-          email: cleanEmail,
-          token: cleanToken,
-          type: "magiclink",
-        });
-        error = retry.error;
-      }
-      if (error) throw error;
-      router.push("/don-hang");
-      router.refresh();
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Mã xác thực không đúng hoặc đã hết hạn.",
       );
     } finally {
       setIsLoading(false);
@@ -214,42 +177,11 @@ export function LoginForm({
                 <Button type="submit" className="w-full" disabled={isLoading}>
                   {isLoading
                     ? "Đang gửi..."
-                    : otpSent
-                      ? "Gửi lại link / mã qua Email"
+                    : linkSent
+                      ? "Gửi lại email đăng nhập"
                       : "Đăng nhập trực tiếp bằng Email"}
                 </Button>
               </form>
-
-              {otpSent && (
-                <form
-                  onSubmit={handleVerifyOtp}
-                  className="space-y-3 border-t border-border pt-4"
-                >
-                  <div className="grid gap-2">
-                    <Label htmlFor="otp-code">
-                      Hoặc nhập mã 6 số trong email (nếu có)
-                    </Label>
-                    <Input
-                      id="otp-code"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="123456"
-                      maxLength={8}
-                      required
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value)}
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    className="w-full"
-                    disabled={isLoading}
-                  >
-                    {isLoading ? "Đang xác thực..." : "Xác nhận mã"}
-                  </Button>
-                </form>
-              )}
             </div>
           ) : (
             <form onSubmit={handlePasswordLogin}>
