@@ -45,7 +45,7 @@ export function SignUpForm({
         email,
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/don-hang`,
+          emailRedirectTo: `${window.location.origin}/auth/confirm?next=/don-hang`,
           data: {
             full_name: fullName.trim() || undefined,
           },
