@@ -18,7 +18,7 @@ export interface SampleProduct {
   topic: string;
   description: string;
   format: string;
-  /** Dán link Canva / Google Slides / Google Drive / Behance vào đây */
+  /** Dán link Canva / HTML / Onshape / Google Drive vào đây */
   sampleUrl: string | null;
 }
 
@@ -32,72 +32,72 @@ export const SAMPLE_CATEGORIES: SampleCategory[] = [
 
 /**
  * Danh sách sản phẩm mẫu theo từng gói.
- * Để gắn link thật: chỉ cần thay `sampleUrl: null` thành link Canva / Google Slides / Google Drive.
+ * Để gắn link thật: thay `sampleUrl: null` thành link Canva / link slide HTML / link Onshape.
  */
 export const SAMPLE_PRODUCTS: SampleProduct[] = [
-  // Gói Sinh viên
+  // Gói Sinh viên — Canva cơ bản, đủ ý, ít hiệu ứng
   {
     id: "sv-1",
     category: "sinh-vien",
-    title: "Slide Thuyết trình Lịch sử & Xã hội",
-    topic: "Bài thuyết trình lớp",
+    title: "Slide Canva Thuyết trình Cơ bản #1",
+    topic: "Canva • Cơ bản",
     description:
-      "Bố cục gọn gàng, căn lề đồng bộ, chuyển đoạn văn dài thành ý chính dễ đọc từ cuối lớp.",
-    format: "PowerPoint (.pptx) • 12 slide",
+      "Thiết kế trên Canva gọn gàng, đầy đủ nội dung yêu cầu, màu sắc hài hòa cơ bản và ít hiệu ứng.",
+    format: "Canva • Dễ chỉnh sửa",
     sampleUrl: null,
   },
   {
     id: "sv-2",
     category: "sinh-vien",
-    title: "Slide Báo cáo Khoa học Tự nhiên",
-    topic: "Vật lý / Sinh học",
+    title: "Slide Canva Thuyết trình Cơ bản #2",
+    topic: "Canva • Đủ yêu cầu",
     description:
-      "Tông màu sáng sạch, bảng số liệu rõ ràng, nổi bật công thức và kết luận thí nghiệm.",
-    format: "PowerPoint (.pptx) • 15 slide",
+      "Bố cục sạch sẽ, chữ rõ dễ đọc trên máy chiếu, phù hợp bài thuyết trình thường ngày trên lớp.",
+    format: "Canva / .pptx",
     sampleUrl: null,
   },
 
-  // Gói Phở sáng
+  // Gói Phở sáng — Trọn gói nội dung + thiết kế chỉn chu hơn
   {
     id: "ps-1",
     category: "pho-sang",
-    title: "Slide Dự án Công nghệ AI & Robotics",
+    title: "Slide Trọn gói Nội dung & Thiết kế #1",
     topic: "Nội dung + Thiết kế",
     description:
-      "Lên dàn ý từ A–Z kèm sơ đồ khối, biểu đồ so sánh hiệu năng và hình minh họa đồng bộ.",
-    format: "PowerPoint / Canva • 18 slide",
+      "Tự tổng hợp nội dung từ đề tài kèm bố cục đẹp mắt, hình minh họa và biểu đồ đồng bộ.",
+    format: "Canva / PowerPoint (.pptx)",
     sampleUrl: null,
   },
   {
     id: "ps-2",
     category: "pho-sang",
-    title: "Slide Kế hoạch Marketing & Truyền thông",
-    topic: "Kinh tế / Truyền thông",
+    title: "Slide Trọn gói Nội dung & Thiết kế #2",
+    topic: "Báo cáo dự án",
     description:
-      "Cấu trúc kể chuyện mạch lạc, timeline chiến dịch trực quan và slide tổng kết KPI sắc nét.",
-    format: "Canva / .pptx • 16 slide",
+      "Dàn ý logic từ mở đầu tới kết luận, nhấn mạnh số liệu và hiệu ứng chuyển trang mượt mà.",
+    format: "Canva / PowerPoint (.pptx)",
     sampleUrl: null,
   },
 
-  // Gói Sinh viên RMIT
+  // Gói Sinh viên RMIT — VIP Pro dạng web HTML tương tác
   {
     id: "rmit-1",
     category: "rmit",
-    title: "Pitch Deck Cuộc thi Quốc gia & Quốc tế",
-    topic: "Chuẩn Pitch Deck",
+    title: "Slide HTML Tương tác Đẳng cấp #1",
+    topic: "VIP Pro • Web HTML",
     description:
-      "Phong cách Bento hiện đại, trực quan hóa dữ liệu chuyên sâu, hiệu ứng Morph chuyển cảnh mượt mà.",
-    format: "PowerPoint (.pptx) • 20 slide",
+      "Slide xây dựng trực tiếp bằng HTML/CSS/JS tương tác cao cấp, hiệu ứng mượt như web app, trình chiếu cực ấn tượng.",
+    format: "Link Slide HTML tương tác",
     sampleUrl: null,
   },
   {
     id: "rmit-2",
     category: "rmit",
-    title: "Slide Bảo vệ Đề tài Nghiên cứu Song ngữ",
-    topic: "Học thuật cao cấp",
+    title: "Slide HTML Pitch Deck & Cuộc thi #2",
+    topic: "VIP Pro • Web HTML",
     description:
-      "Thiết kế tối giản chuẩn hội nghị học thuật, tối ưu ấn tượng trước hội đồng ban giám khảo.",
-    format: "PowerPoint (.pptx) • 22 slide",
+      "Bố cục chuẩn quốc tế với biểu đồ động, chuyển cảnh mượt mà và tối ưu nổi bật trước ban giám khảo.",
+    format: "Link Slide HTML tương tác",
     sampleUrl: null,
   },
 
@@ -105,43 +105,33 @@ export const SAMPLE_PRODUCTS: SampleProduct[] = [
   {
     id: "poster-1",
     category: "poster",
-    title: "Poster Sự kiện CLB & Truyền thông Trường học",
-    topic: "Sự kiện / Workshop",
+    title: "Poster Truyền thông & Sự kiện",
+    topic: "Poster thiết kế",
     description:
-      "Bố cục thu hút ánh nhìn trên Facebook/Instagram, sẵn bản in A3/A2 sắc nét.",
+      "Thiết kế theo phong cách yêu cầu, sẵn file ảnh sắc nét để đăng mạng xã hội hoặc in ấn.",
     format: "PNG / PDF in ấn",
     sampleUrl: null,
   },
-  {
-    id: "poster-2",
-    category: "poster",
-    title: "Poster Giới thiệu Sản phẩm & Dịch vụ",
-    topic: "Quảng bá sản phẩm",
-    description:
-      "Nhấn mạnh điểm nổi bật và bảng giá dễ đọc trên điện thoại lẫn màn hình lớn.",
-    format: "PNG / Canva",
-    sampleUrl: null,
-  },
 
-  // Bản vẽ CAD 3D
+  // Bản vẽ CAD 3D — Onshape
   {
     id: "cad-1",
     category: "cad-3d",
-    title: "Mô hình Khung Robot Mecanum 3D",
-    topic: "Robotics / Cơ khí",
+    title: "Mô hình CAD 3D trên Onshape #1",
+    topic: "Onshape 3D",
     description:
-      "Dựng chi tiết lắp ráp chuẩn kích thước thực tế, xuất file STL in 3D và bản vẽ kỹ thuật.",
-    format: "STEP / STL / Render",
+      "Dựng chi tiết lắp ráp 3D chuẩn kích thước trên Onshape — bấm link xem xoay trực tiếp mô hình 3D trên trình duyệt.",
+    format: "Link Onshape • Xuất STEP / STL",
     sampleUrl: null,
   },
   {
     id: "cad-2",
     category: "cad-3d",
-    title: "Vỏ hộp Cảm biến & Chi tiết In 3D",
-    topic: "Kỹ thuật / STEM",
+    title: "Chi tiết Cơ khí & In 3D trên Onshape #2",
+    topic: "Onshape 3D",
     description:
-      "Thiết kế vỏ bảo vệ vừa khít mạch điện tử, tối ưu độ dày thành để in 3D bền đẹp.",
-    format: "STL / STEP",
+      "Thiết kế vỏ mạch, khung robot và chi tiết cơ khí tối ưu sẵn cho máy in 3D.",
+    format: "Link Onshape • Xuất STL / STEP",
     sampleUrl: null,
   },
 ];
