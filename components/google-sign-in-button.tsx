@@ -15,7 +15,7 @@ export function GoogleSignInButton() {
     const { error: authError } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${location.origin}/auth/callback?next=/`,
+        redirectTo: `${location.origin}/auth/google/callback?next=/`,
         queryParams: { prompt: "select_account" },
       },
     });
