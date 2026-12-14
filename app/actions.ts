@@ -1,7 +1,13 @@
 "use server";
 
 import { z } from "zod";
-import { notifyNewCartOrder, notifyNewQuoteRequest } from "@/lib/discord";
+import { isAdminEmail } from "@/lib/admin-auth";
+import {
+  notifyCustomerTransferred,
+  notifyNewCartOrder,
+  notifyNewQuoteRequest,
+  notifyOrderPaid,
+} from "@/lib/discord";
 import { PREVIEW_SERVICES } from "@/lib/preview-data";
 import { buildSepayQrUrl, generatePaymentCode, getSepayConfig } from "@/lib/sepay";
 import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
@@ -490,5 +496,102 @@ export async function createCartOrderAction(
     acc: cfg.acc,
     holder: cfg.holder,
     store: cfg.store,
+  };
+}
+
+// ============================================================
+// CUSTOMER "I HAVE TRANSFERRED" & ADMIN 1-CLICK CONFIRM ACTIONS
+// ============================================================
+
+export async function notifyCustomerTransferredAction(params: {
+  paymentCode: string;
+  totalVnd: number;
+  customerName?: string;
+  contact?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const code = params.paymentCode.trim().toUpperCase();
+  if (!/^SLIDE[A-Z0-9]{6}$/.test(code)) {
+    return { ok: false, message: "Mã đơn hàng không hợp lệ." };
+  }
+
+  await notifyCustomerTransferred({
+    paymentCode: code,
+    totalVnd: params.totalVnd,
+    customerName: params.customerName || null,
+    contact: params.contact || null,
+  });
+
+  return {
+    ok: true,
+    message:
+      "Đã báo nhóm kiểm tra chuyển khoản! Màn hình sẽ tự động đổi sang Đã thanh toán ngay khi nhóm bấm xác nhận.",
+  };
+}
+
+export async function confirmOrderPaidAction(orderId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!z.string().uuid().safeParse(orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền xác nhận đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: order, error: findErr } = await db
+    .from("cart_orders")
+    .select("id, payment_code, customer_name, contact, total_vnd, payment_status")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (findErr || !order) {
+    return {
+      ok: false,
+      message: "Không tìm thấy đơn hàng hoặc thiếu quyền cập nhật trên Supabase.",
+    };
+  }
+
+  if (order.payment_status === "paid") {
+    return { ok: true, message: "Đơn hàng này đã được xác nhận trước đó." };
+  }
+
+  const txId = `manual-${user.email?.split("@")[0] || "admin"}-${Date.now()}`;
+  const { error: updateErr } = await db
+    .from("cart_orders")
+    .update({
+      payment_status: "paid",
+      sepay_transaction_id: txId,
+      paid_at: new Date().toISOString(),
+    })
+    .eq("id", order.id);
+
+  if (updateErr) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật trạng thái đơn (${updateErr.code || "DB_ERROR"}). Hãy đảm bảo đã chạy file SQL 003_admin_rls.sql trên Supabase.`,
+    };
+  }
+
+  await notifyOrderPaid({
+    paymentCode: order.payment_code,
+    customerName: order.customer_name,
+    contact: order.contact,
+    totalVnd: order.total_vnd,
+    transferAmount: order.total_vnd,
+    txId,
+  });
+
+  return {
+    ok: true,
+    message: `Đã xác nhận thanh toán cho đơn ${order.payment_code}!`,
   };
 }

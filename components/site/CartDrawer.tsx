@@ -18,7 +18,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { createCartOrderAction } from "@/app/actions";
+import {
+  createCartOrderAction,
+  notifyCustomerTransferredAction,
+} from "@/app/actions";
 import { formatVnd } from "@/lib/format";
 import { useDeviceType } from "@/lib/hooks/useDeviceType";
 import { createClient } from "@/lib/supabase/client";
@@ -55,6 +58,8 @@ export function CartDrawer() {
   const [isPending, startTransition] = useTransition();
 
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  const [transferNotified, setTransferNotified] = useState(false);
+  const [notifyingTransfer, setNotifyingTransfer] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   // Prefill logged-in customer details
@@ -148,6 +153,7 @@ export function CartDrawer() {
       }
 
       setPaymentConfirmed(false);
+      setTransferNotified(false);
       setActivePayment({
         paymentCode: result.paymentCode,
         totalVnd: result.totalVnd ?? totalVnd,
@@ -396,13 +402,56 @@ export function CartDrawer() {
                         </div>
                       </div>
 
-                      <p className="text-center text-xs leading-relaxed text-[var(--brand-mu)]">
-                        Giữ nguyên nội dung chuyển khoản{" "}
-                        <strong className="text-white">
-                          {activePayment.paymentCode}
-                        </strong>{" "}
-                        để SePay tự động xác nhận đơn hàng.
-                      </p>
+                      <div className="space-y-2.5">
+                        {transferNotified ? (
+                          <div className="flex items-start gap-2 rounded-2xl border border-sky-400/40 bg-sky-500/15 p-3.5 text-xs leading-relaxed text-sky-100">
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+                            <span>
+                              Đã gửi thông báo tới nhóm kiểm tra! Giữ nguyên màn
+                              hình này — hệ thống sẽ tự động chuyển sang{" "}
+                              <strong>Đã thanh toán</strong> ngay khi nhóm xác
+                              nhận.
+                            </span>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            disabled={notifyingTransfer}
+                            onClick={async () => {
+                              setNotifyingTransfer(true);
+                              await notifyCustomerTransferredAction({
+                                paymentCode: activePayment.paymentCode,
+                                totalVnd: activePayment.totalVnd,
+                                customerName,
+                                contact,
+                              });
+                              setNotifyingTransfer(false);
+                              setTransferNotified(true);
+                            }}
+                            className="min-h-[48px] w-full rounded-2xl bg-emerald-400 text-sm font-extrabold text-[#070A1A] shadow-[0_10px_28px_-10px_rgba(52,211,153,0.7)] hover:bg-emerald-300 disabled:opacity-60"
+                          >
+                            {notifyingTransfer ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <span>Đang báo nhóm kiểm tra...</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="h-4 w-4" />
+                                <span>Tôi đã chuyển khoản xong</span>
+                              </>
+                            )}
+                          </Button>
+                        )}
+
+                        <p className="text-center text-xs leading-relaxed text-[var(--brand-mu)]">
+                          Giữ nguyên nội dung chuyển khoản{" "}
+                          <strong className="text-white">
+                            {activePayment.paymentCode}
+                          </strong>{" "}
+                          rồi bấm nút trên để nhóm xác nhận ngay.
+                        </p>
+                      </div>
 
                       <Button
                         type="button"

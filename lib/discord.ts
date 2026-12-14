@@ -130,3 +130,39 @@ export async function notifyNewQuoteRequest(params: {
     fields,
   });
 }
+
+export async function notifyCustomerTransferred(params: {
+  paymentCode: string;
+  totalVnd: number;
+  customerName?: string | null;
+  contact?: string | null;
+}): Promise<void> {
+  const siteUrl =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    "https://nextjs-with-supabase-umber-zeta-69.vercel.app";
+
+  const fields: DiscordField[] = [
+    { name: "Mã đơn", value: `\`${params.paymentCode}\``, inline: true },
+    { name: "Số tiền cần khớp", value: `**${formatVnd(params.totalVnd)}**`, inline: true },
+  ];
+
+  if (params.customerName) {
+    fields.push({ name: "Khách hàng", value: params.customerName, inline: true });
+  }
+  if (params.contact) {
+    fields.push({ name: "Liên hệ", value: params.contact, inline: true });
+  }
+
+  fields.push({
+    name: "Duyệt nhanh 1 chạm",
+    value: `[Mở trang Admin xác nhận đã nhận tiền →](${siteUrl}/admin)`,
+  });
+
+  await sendDiscordEmbed({
+    title: "🔔 Khách báo ĐÃ CHUYỂN KHOẢN!",
+    description:
+      "Kiểm tra app VPBank thấy tiền vào rồi thì bấm vào link bên dưới để xác nhận 1 chạm — màn hình khách sẽ tự đổi sang Đã thanh toán ngay!",
+    color: 0x38bdf8,
+    fields,
+  });
+}
