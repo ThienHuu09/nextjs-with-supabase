@@ -77,7 +77,7 @@ export function LoginForm({
       if (error) throw error;
       setOtpSent(true);
       setInfoMessage(
-        "Đã gửi link đăng nhập (và mã xác thực) tới hộp thư của bạn. Hãy bấm link trong email hoặc nhập mã 6 số bên dưới.",
+        "Đã gửi email đăng nhập! Bấm link trong email trên cùng trình duyệt/thiết bị này, hoặc nếu xem email trên điện thoại khác thì nhập mã 6 số bên dưới.",
       );
     } catch (err: unknown) {
       setError(
@@ -97,11 +97,21 @@ export function LoginForm({
     setError(null);
 
     try {
-      const { error } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: otpCode.trim(),
+      const cleanEmail = email.trim();
+      const cleanToken = otpCode.trim();
+      let { error } = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanToken,
         type: "email",
       });
+      if (error) {
+        const retry = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanToken,
+          type: "magiclink",
+        });
+        error = retry.error;
+      }
       if (error) throw error;
       router.push("/don-hang");
       router.refresh();
