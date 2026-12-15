@@ -18,6 +18,7 @@ export function NavbarAuthSlot({
   const { itemCount, openCart } = useCart();
   const router = useRouter();
   const [profile, setProfile] = useState<{ email: string; fullName: string | null; avatarUrl: string | null } | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -30,15 +31,20 @@ export function NavbarAuthSlot({
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
         setProfile(null);
+        setIsAdmin(false);
         setLoaded(true);
         return;
       }
-      const { data } = await supabase.from("profiles").select("full_name, avatar_url, email").eq("id", user.id).maybeSingle();
+      const [{ data }, { data: adminStatus }] = await Promise.all([
+        supabase.from("profiles").select("full_name, avatar_url, email").eq("id", user.id).maybeSingle(),
+        supabase.rpc("is_studio_admin"),
+      ]);
       setProfile({
         email: data?.email ?? user.email ?? "",
         fullName: data?.full_name ?? user.user_metadata?.full_name ?? user.user_metadata?.name ?? null,
         avatarUrl: data?.avatar_url ?? user.user_metadata?.avatar_url ?? user.user_metadata?.picture ?? null,
       });
+      setIsAdmin(adminStatus === true);
       setLoaded(true);
     };
     void loadProfile();
@@ -48,6 +54,7 @@ export function NavbarAuthSlot({
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!session?.user) {
         setProfile(null);
+        setIsAdmin(false);
         setLoaded(true);
       } else {
         window.setTimeout(() => { void loadProfile(); }, 0);
@@ -86,6 +93,15 @@ export function NavbarAuthSlot({
 
         {loaded && profile ? (
           <>
+            {isAdmin && (
+              <Link
+                href="/admin/feedback"
+                onClick={onNavigate}
+                className="flex min-h-[44px] items-center rounded-2xl px-4 text-sm font-semibold text-[var(--brand-a4)] hover:bg-white/10"
+              >
+                Quản trị feedback
+              </Link>
+            )}
             <Link
               href="/don-hang"
               onClick={onNavigate}
@@ -141,6 +157,14 @@ export function NavbarAuthSlot({
 
       {loaded && profile ? (
         <div className="hidden items-center gap-1 md:flex">
+          {isAdmin && (
+            <Link
+              href="/admin/feedback"
+              className="inline-flex h-10 items-center rounded-full border border-[var(--brand-line)] px-3 text-xs font-semibold text-[var(--brand-a4)] hover:bg-white/10"
+            >
+              Feedback
+            </Link>
+          )}
           <Link
             href="/don-hang"
             className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--brand-line)] bg-[rgba(169,155,255,0.12)] px-3.5 text-xs font-semibold text-[var(--brand-a4)] transition-colors hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"

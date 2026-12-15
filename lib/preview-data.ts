@@ -54,7 +54,7 @@ export const PREVIEW_MEMBERS: MemberWithPortfolio[] = [
   {
     id: "11111111-1111-4111-8111-111111111102",
     full_name: "Trần Gia Khánh",
-    role: "Trưởng ban Marketing & Truyền thông",
+    role: "Marketing & Communications",
     bio: "Phụ trách marketing, truyền thông và định hướng thẩm mỹ thiết kế của nhóm.",
     avatar_url: "/avatars/khanh.jpg",
     external_url: "https://instagram.com/_za.khens",
