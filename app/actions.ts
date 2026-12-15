@@ -713,12 +713,21 @@ export async function confirmOrderPaidAction(orderId: string): Promise<{
   };
 }
 
-export async function startOrderWorkAction(orderId: string): Promise<{
+export async function startOrderWorkAction(
+  orderId: string,
+  assignedTo?: string | null,
+): Promise<{
   ok: boolean;
   message: string;
+  assignedTo?: string | null;
 }> {
   if (!z.string().uuid().safeParse(orderId).success) {
     return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const cleanAssignee = assignedTo?.trim() || null;
+  if (cleanAssignee && !ALLOWED_ASSIGNEES.has(cleanAssignee)) {
+    return { ok: false, message: "Người phụ trách không hợp lệ." };
   }
 
   const supabase = await createClient();
@@ -734,7 +743,9 @@ export async function startOrderWorkAction(orderId: string): Promise<{
 
   const { data: order, error: findErr } = await db
     .from("cart_orders")
-    .select("id, payment_code, customer_name, payment_status, fulfillment_status")
+    .select(
+      "id, payment_code, customer_name, payment_status, fulfillment_status, assigned_to",
+    )
     .eq("id", orderId)
     .maybeSingle();
 
@@ -749,12 +760,21 @@ export async function startOrderWorkAction(orderId: string): Promise<{
     };
   }
 
+  const finalAssignee = cleanAssignee || (order.assigned_to as string | null);
+  if (!finalAssignee) {
+    return {
+      ok: false,
+      message: "Vui lòng chọn 1 người phụ trách trọn gói (Hữu / Cường / Khánh) trước khi bắt đầu làm!",
+    };
+  }
+
   const nowIso = new Date().toISOString();
   const { data: updatedRows, error: updateErr } = await db
     .from("cart_orders")
     .update({
       fulfillment_status: "in_progress",
       started_at: nowIso,
+      assigned_to: finalAssignee,
     })
     .eq("id", order.id)
     .eq("payment_status", "paid")
@@ -777,7 +797,7 @@ export async function startOrderWorkAction(orderId: string): Promise<{
     .insert({
       order_id: order.id,
       type: "started",
-      message: "Admin bắt đầu thực hiện đơn hàng",
+      message: `${finalAssignee} nhận làm trọn gói đơn hàng`,
       actor_id: user.id,
     })
     .then(() => undefined, () => undefined);
@@ -785,12 +805,13 @@ export async function startOrderWorkAction(orderId: string): Promise<{
   await notifyOrderStarted({
     paymentCode: order.payment_code,
     customerName: order.customer_name,
-    startedBy: user.email,
+    startedBy: `${finalAssignee} (phụ trách trọn gói)`,
   });
 
   return {
     ok: true,
-    message: `Đã bắt đầu làm đơn ${order.payment_code}!`,
+    assignedTo: finalAssignee,
+    message: `${finalAssignee} đã bắt đầu làm trọn gói đơn ${order.payment_code}!`,
   };
 }
 
@@ -1617,7 +1638,7 @@ export async function toggleMaintenanceModeAction(params: {
   };
 }
 
-const ALLOWED_ASSIGNEES = new Set(["Hữu", "Cường", "Khánh", "Cả nhóm"]);
+const ALLOWED_ASSIGNEES = new Set(["Hữu", "Cường", "Khánh"]);
 
 export async function updateOrderAssignmentAction(params: {
   orderId: string;

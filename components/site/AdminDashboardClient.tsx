@@ -83,7 +83,7 @@ function isOlderThan24h(iso: string): boolean {
   return Date.now() - ts > TWENTY_FOUR_HOURS_MS;
 }
 
-const ASSIGNEE_OPTIONS = ["Hữu", "Cường", "Khánh", "Cả nhóm"] as const;
+const ASSIGNEE_OPTIONS = ["Hữu", "Cường", "Khánh"] as const;
 
 type OrderStage =
   | "pending"
@@ -248,6 +248,7 @@ export function AdminDashboardClient({
   const [cleaningStale, setCleaningStale] = useState(false);
   const [copiedTokenId, setCopiedTokenId] = useState<string | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmModalState>(null);
+  const [modalStartAssignee, setModalStartAssignee] = useState<string>("");
   const [modalDeliveryUrl, setModalDeliveryUrl] = useState("");
   const [modalDeliveryNote, setModalDeliveryNote] = useState("");
   const [feedback, setFeedback] = useState<{
@@ -460,7 +461,16 @@ export function AdminDashboardClient({
     }
 
     if (type === "start") {
-      const res = await startOrderWorkAction(order.id);
+      const chosenAssignee = modalStartAssignee || order.assigned_to || "";
+      if (!chosenAssignee) {
+        setBusyId(null);
+        setFeedback({
+          type: "error",
+          text: "Vui lòng chọn 1 người phụ trách trọn gói (Hữu / Cường / Khánh) trước khi bắt đầu làm.",
+        });
+        return;
+      }
+      const res = await startOrderWorkAction(order.id, chosenAssignee);
       setBusyId(null);
       setConfirmModal(null);
       if (!res.ok) {
@@ -475,10 +485,15 @@ export function AdminDashboardClient({
                 ...o,
                 fulfillment_status: "in_progress",
                 started_at: new Date().toISOString(),
+                assigned_to: res.assignedTo ?? chosenAssignee,
               }
             : o,
         ),
       );
+      setAssigneeDrafts((prev) => ({
+        ...prev,
+        [order.id]: res.assignedTo ?? chosenAssignee,
+      }));
       startRefresh(() => router.refresh());
       return;
     }
@@ -1271,7 +1286,7 @@ export function AdminDashboardClient({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-200">
                             <UserCheck className="h-3.5 w-3.5" />
-                            Phân công &amp; Ghi chú nội bộ (chỉ 3 Admin thấy)
+                            Phụ trách trọn gói (1 người làm từ đầu đến cuối)
                           </span>
                           <div className="flex flex-wrap items-center gap-1">
                             {ASSIGNEE_OPTIONS.map((member) => {
@@ -1322,7 +1337,7 @@ export function AdminDashboardClient({
                                 [order.id]: e.target.value,
                               }))
                             }
-                            placeholder="Ghi chú nội bộ cho nhóm (VD: Hữu làm trang 1-5, Khánh vẽ icon, khách thích tone xanh...)"
+                            placeholder="Ghi chú nội bộ (chỉ 3 Admin thấy — VD: khách thích tone xanh, ưu tiên nộp sớm...)"
                             className="h-9 rounded-xl border-sky-400/25 bg-black/25 text-xs text-white placeholder:text-[var(--brand-mu)]/60"
                           />
                           <Button
@@ -1474,9 +1489,10 @@ export function AdminDashboardClient({
                           id={`start-${order.id}`}
                           checked={false}
                           disabled={isBusy}
-                          onCheckedChange={() =>
-                            setConfirmModal({ type: "start", order })
-                          }
+                          onCheckedChange={() => {
+                            setModalStartAssignee(order.assigned_to ?? "");
+                            setConfirmModal({ type: "start", order });
+                          }}
                           className="h-5 w-5 border-sky-300 data-[state=checked]:bg-sky-400"
                         />
                         <span>Bắt đầu làm đơn {order.payment_code}</span>
@@ -1987,16 +2003,38 @@ export function AdminDashboardClient({
             )}
 
             {confirmModal.type === "start" && (
-              <>
-                <h3 className="font-display text-xl font-extrabold">
-                  Bắt đầu làm đơn {confirmModal.order.payment_code}?
-                </h3>
-                <p className="mt-2 text-sm text-[var(--brand-mu)]">
-                  Sau khi xác nhận, đơn sẽ chuyển sang{" "}
-                  <strong className="text-white">Đang thực hiện</strong> (không
-                  thể bỏ tick) và trang timeline của khách sẽ tự động cập nhật.
-                </p>
-              </>
+              <div className="space-y-4">
+                <div>
+                  <h3 className="font-display text-xl font-extrabold">
+                    Bắt đầu làm đơn {confirmModal.order.payment_code}?
+                  </h3>
+                  <p className="mt-2 text-sm text-[var(--brand-mu)]">
+                    Chọn <strong className="text-white">1 người phụ trách trọn gói</strong>{" "}
+                    để làm hết đơn này từ đầu đến khi giao bài.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {ASSIGNEE_OPTIONS.map((member) => {
+                    const active = modalStartAssignee === member;
+                    return (
+                      <button
+                        key={member}
+                        type="button"
+                        onClick={() => setModalStartAssignee(member)}
+                        className={cn(
+                          "min-h-[44px] rounded-2xl border text-sm font-extrabold transition-colors",
+                          active
+                            ? "border-sky-300 bg-sky-400 text-[#070A1A]"
+                            : "border-[var(--brand-line)] bg-white/[0.05] text-white hover:bg-white/10",
+                        )}
+                      >
+                        {member}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             {confirmModal.type === "deliver" && (
