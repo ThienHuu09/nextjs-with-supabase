@@ -1351,3 +1351,38 @@ export async function deleteOrderAction(orderId: string): Promise<{
     message: `Đã xóa đơn ${existing.payment_code} khỏi danh sách.`,
   };
 }
+
+export async function deleteChatbotThreadAction(sessionId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const cleanSession = sessionId.trim();
+  if (cleanSession.length < 8 || cleanSession.length > 80) {
+    return { ok: false, message: "Mã phiên chat không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền xóa hộp thư." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db
+    .from("support_messages")
+    .delete()
+    .eq("session_id", cleanSession)
+    .is("order_id", null);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể xóa cuộc trò chuyện (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return { ok: true, message: "Đã xóa cuộc trò chuyện Chatbot ngoài lề." };
+}

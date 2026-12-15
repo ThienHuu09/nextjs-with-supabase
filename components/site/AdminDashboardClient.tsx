@@ -31,6 +31,7 @@ import {
   adminReplySupportAction,
   cancelOrderAction,
   confirmOrderPaidAction,
+  deleteChatbotThreadAction,
   deleteOrderAction,
   deleteRequestAction,
   deliverOrderAction,
@@ -560,6 +561,25 @@ export function AdminDashboardClient({
       },
     ]);
     setFeedback({ type: "success", text: res.message });
+  };
+
+  const handleDeleteChatbotThread = async (sessionId: string) => {
+    const replyKey = `session:${sessionId}`;
+    setBusyReplyKey(replyKey);
+    setFeedback(null);
+    const res = await deleteChatbotThreadAction(sessionId);
+    setBusyReplyKey(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setMessages((prev) =>
+      prev.filter((m) => !(m.session_id === sessionId && !m.order_id)),
+    );
+    setFeedback({ type: "success", text: res.message });
+    startRefresh(() => router.refresh());
   };
 
   // Group standalone chatbot threads (no order_id) by session_id, newest first
@@ -1265,9 +1285,27 @@ export function AdminDashboardClient({
                         </span>
                       )}
                     </div>
-                    <span className="text-[11px] text-[var(--brand-mu)]">
-                      Cập nhật: {formatDateTimeVn(thread.lastAt)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-[var(--brand-mu)]">
+                        Cập nhật: {formatDateTimeVn(thread.lastAt)}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isReplying}
+                        onClick={() =>
+                          void handleDeleteChatbotThread(thread.sessionId)
+                        }
+                        className="h-8 rounded-xl border-red-400/35 bg-red-500/10 px-2.5 text-xs font-bold text-red-200 hover:bg-red-500/20"
+                      >
+                        {isReplying ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>Xóa</span>
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
