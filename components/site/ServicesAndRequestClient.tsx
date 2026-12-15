@@ -224,7 +224,7 @@ export function ServicesAndRequestClient({
                     className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[var(--brand-a4)]/50 bg-[rgba(169,155,255,0.14)] px-4 text-xs font-bold text-[var(--brand-a4)] transition-colors hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    <span>Mở giỏ hàng ({itemCount} gói)</span>
+                    <span>{`Mở giỏ hàng (${itemCount} gói)`}</span>
                   </button>
                 )}
               </div>
@@ -376,41 +376,30 @@ export function ServicesAndRequestClient({
                         </div>
                       </div>
 
-                      <div className="mt-6 flex flex-col gap-2 pt-2">
+                      <div className="mt-6 pt-2">
                         {isFixed ? (
-                          <>
-                            <Button
-                              type="button"
-                              onClick={() => handleAddToCart(service)}
-                              className={cn(
-                                "min-h-[48px] w-full rounded-2xl text-sm font-bold transition-all",
-                                isJustAdded
-                                  ? "bg-emerald-400 text-[#070A1A] hover:bg-emerald-300"
-                                  : "bg-gradient-to-r from-[var(--brand-a1)] to-[var(--brand-a2)] text-white shadow-[0_8px_24px_-8px_var(--brand-glow)] hover:brightness-110",
-                              )}
-                            >
-                              {isJustAdded ? (
-                                <>
-                                  <Check className="h-4 w-4" />
-                                  <span>Đã thêm vào giỏ!</span>
-                                </>
-                              ) : (
-                                <>
-                                  <ShoppingBag className="h-4 w-4" />
-                                  <span>Thêm vào giỏ hàng</span>
-                                </>
-                              )}
-                            </Button>
-                            {isJustAdded && (
-                              <button
-                                type="button"
-                                onClick={openCart}
-                                className="text-center text-xs font-semibold text-[var(--brand-a4)] underline underline-offset-4 hover:text-white"
-                              >
-                                Mở giỏ hàng &amp; quét QR ngay →
-                              </button>
+                          <Button
+                            type="button"
+                            onClick={() => handleAddToCart(service)}
+                            className={cn(
+                              "min-h-[48px] w-full rounded-2xl text-sm font-bold transition-all",
+                              isJustAdded
+                                ? "bg-emerald-400 text-[#070A1A] hover:bg-emerald-300"
+                                : "bg-gradient-to-r from-[var(--brand-a1)] to-[var(--brand-a2)] text-white shadow-[0_8px_24px_-8px_var(--brand-glow)] hover:brightness-110",
                             )}
-                          </>
+                          >
+                            {isJustAdded ? (
+                              <>
+                                <Check className="h-4 w-4" />
+                                <span>Đã thêm vào giỏ!</span>
+                              </>
+                            ) : (
+                              <>
+                                <ShoppingBag className="h-4 w-4" />
+                                <span>Thêm vào giỏ hàng</span>
+                              </>
+                            )}
+                          </Button>
                         ) : (
                           <Button
                             type="button"

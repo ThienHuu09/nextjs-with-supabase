@@ -12,7 +12,7 @@ import { hasEnvVars } from "@/lib/utils";
 
 export default function Home() {
   return (
-    <div className="min-h-screen bg-[var(--brand-bg)] text-[var(--brand-tx)]">
+    <div className="min-h-screen overflow-x-clip bg-[var(--brand-bg)] text-[var(--brand-tx)]">
       <Navbar />
 
       <main>

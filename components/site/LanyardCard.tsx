@@ -518,10 +518,10 @@ export function LanyardCard({
               )}
             </div>
 
-            <h3 className="mt-2.5 text-center font-display text-[19px] font-extrabold leading-tight">
+            <h3 className="mt-2 text-center font-display text-[18px] font-extrabold leading-tight">
               {member.full_name}
             </h3>
-            <p className="mt-0.5 line-clamp-1 text-center text-[12px] font-semibold opacity-75">
+            <p className="mt-0.5 line-clamp-2 px-1 text-center text-[11px] font-semibold leading-tight opacity-75">
               {member.role}
             </p>
 

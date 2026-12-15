@@ -9,7 +9,7 @@ export function MembersSection({
   members: MemberWithPortfolio[];
 }) {
   return (
-    <section id="thanh-vien" className="relative py-20 sm:py-28">
+    <section id="thanh-vien" className="relative overflow-x-clip py-20 sm:py-28">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
