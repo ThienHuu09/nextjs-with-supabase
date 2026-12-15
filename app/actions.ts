@@ -571,6 +571,8 @@ export async function notifyCustomerTransferredAction(params: {
   }
 
   let verifiedTotalVnd = params.totalVnd;
+  let resolvedName = params.customerName?.trim().slice(0, 100) || null;
+  let resolvedContact = params.contact?.trim().slice(0, 200) || null;
 
   if (hasEnvVars) {
     const supabase = await createClient();
@@ -596,13 +598,27 @@ export async function notifyCustomerTransferredAction(params: {
     }
     // Always trust server-side total_vnd instead of client-supplied amount
     verifiedTotalVnd = Number(orderRow.total_vnd);
+
+    if (!resolvedName || !resolvedContact) {
+      const { data: detailRow } = await supabase
+        .from("cart_orders")
+        .select("customer_name, contact")
+        .eq("payment_code", code)
+        .maybeSingle();
+      if (detailRow) {
+        resolvedName =
+          resolvedName || (detailRow.customer_name as string | null);
+        resolvedContact =
+          resolvedContact || (detailRow.contact as string | null);
+      }
+    }
   }
 
   await notifyCustomerTransferred({
     paymentCode: code,
     totalVnd: verifiedTotalVnd,
-    customerName: params.customerName?.slice(0, 100) || null,
-    contact: params.contact?.slice(0, 200) || null,
+    customerName: resolvedName,
+    contact: resolvedContact,
   });
 
   return {
@@ -1171,7 +1187,15 @@ export async function quoteRequestAction(params: {
   }
 
   const db = hasAdminClientConfig() ? createAdminClient() : supabase;
-  const paymentCode = generatePaymentCode();
+
+  const { data: existingReq } = await db
+    .from("requests")
+    .select("quote_payment_code")
+    .eq("id", params.requestId)
+    .maybeSingle();
+
+  const paymentCode =
+    (existingReq?.quote_payment_code as string | null) || generatePaymentCode();
 
   const { error } = await db
     .from("requests")
@@ -1191,10 +1215,167 @@ export async function quoteRequestAction(params: {
     };
   }
 
+  // If customer already opened QR for this quote before, keep cart_orders total_vnd in sync
+  await db
+    .from("cart_orders")
+    .update({ total_vnd: cleanPrice })
+    .eq("payment_code", paymentCode)
+    .eq("payment_status", "pending")
+    .then(() => undefined, () => undefined);
+
   return {
     ok: true,
     paymentCode,
     message: `Đã gửi báo giá ${new Intl.NumberFormat("vi-VN").format(cleanPrice)}đ (mã ${paymentCode}) cho khách!`,
+  };
+}
+
+export async function ensureQuoteOrderAction(requestId: string): Promise<{
+  ok: boolean;
+  message?: string;
+  paymentCode?: string;
+  publicToken?: string;
+  totalVnd?: number;
+  qrUrl?: string;
+  alreadyPaid?: boolean;
+}> {
+  if (!z.string().uuid().safeParse(requestId).success) {
+    return { ok: false, message: "ID yêu cầu báo giá không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { ok: false, message: "Vui lòng đăng nhập để thanh toán báo giá." };
+  }
+
+  const { data: req, error: reqErr } = await supabase
+    .from("requests")
+    .select(
+      "id, user_id, customer_name, contact, service_id, is_rush, details, deadline, attachment_urls, quoted_price_vnd, quote_note, quote_payment_code",
+    )
+    .eq("id", requestId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (reqErr || !req) {
+    return { ok: false, message: "Không tìm thấy yêu cầu báo giá của bạn." };
+  }
+
+  const quotedPrice = Number(req.quoted_price_vnd);
+  if (!Number.isFinite(quotedPrice) || quotedPrice < 1000) {
+    return { ok: false, message: "Yêu cầu này chưa có giá báo hợp lệ." };
+  }
+
+  const paymentCode =
+    (req.quote_payment_code as string | null) || generatePaymentCode();
+
+  // Check if a cart_order already exists for this paymentCode
+  const { data: existingOrder } = await supabase
+    .from("cart_orders")
+    .select("id, payment_code, public_token, total_vnd, payment_status")
+    .eq("payment_code", paymentCode)
+    .maybeSingle();
+
+  if (existingOrder) {
+    if (existingOrder.payment_status === "paid") {
+      return {
+        ok: true,
+        alreadyPaid: true,
+        paymentCode: existingOrder.payment_code as string,
+        publicToken: (existingOrder.public_token as string | null) ?? undefined,
+        totalVnd: Number(existingOrder.total_vnd),
+      };
+    }
+
+    const totalVnd = Number(existingOrder.total_vnd);
+    return {
+      ok: true,
+      paymentCode: existingOrder.payment_code as string,
+      publicToken: (existingOrder.public_token as string | null) ?? undefined,
+      totalVnd,
+      qrUrl: buildSepayQrUrl({
+        amount: totalVnd,
+        des: existingOrder.payment_code as string,
+        showinfo: true,
+      }),
+    };
+  }
+
+  // Resolve service name for cart_order_items
+  let serviceName = "Dịch vụ báo giá theo yêu cầu";
+  if (req.service_id) {
+    const { data: svc } = await supabase
+      .from("services")
+      .select("name")
+      .eq("id", req.service_id)
+      .maybeSingle();
+    if (svc?.name) {
+      serviceName = `${svc.name as string} (Báo giá)`;
+    }
+  }
+
+  const combinedDetails = [
+    req.details ? String(req.details) : "",
+    req.quote_note ? `[Ghi chú báo giá]: ${String(req.quote_note)}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const { data: createdOrder, error: createErr } = await supabase
+    .from("cart_orders")
+    .insert({
+      payment_code: paymentCode,
+      user_id: user.id,
+      customer_name: req.customer_name,
+      contact: req.contact,
+      details: combinedDetails || null,
+      deadline: req.deadline ?? null,
+      attachment_urls: Array.isArray(req.attachment_urls)
+        ? req.attachment_urls
+        : [],
+      total_vnd: quotedPrice,
+      payment_status: "pending",
+      fulfillment_status: "pending",
+    })
+    .select("id, payment_code, public_token, total_vnd")
+    .single();
+
+  if (createErr || !createdOrder) {
+    return {
+      ok: false,
+      message: `Không thể khởi tạo đơn thanh toán báo giá (${createErr?.code || "DB_ERROR"}).`,
+    };
+  }
+
+  await supabase
+    .from("cart_order_items")
+    .insert({
+      order_id: createdOrder.id,
+      service_id: req.service_id || "quote-custom",
+      service_name: serviceName,
+      addon_ids: [],
+      addon_names: [],
+      is_rush: Boolean(req.is_rush),
+      quantity: 1,
+      unit_price_vnd: quotedPrice,
+      line_total_vnd: quotedPrice,
+    })
+    .then(() => undefined, () => undefined);
+
+  return {
+    ok: true,
+    paymentCode: createdOrder.payment_code as string,
+    publicToken: (createdOrder.public_token as string | null) ?? undefined,
+    totalVnd: Number(createdOrder.total_vnd),
+    qrUrl: buildSepayQrUrl({
+      amount: Number(createdOrder.total_vnd),
+      des: createdOrder.payment_code as string,
+      showinfo: true,
+    }),
   };
 }
 

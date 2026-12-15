@@ -467,13 +467,20 @@ export function CartDrawer() {
                             disabled={notifyingTransfer}
                             onClick={async () => {
                               setNotifyingTransfer(true);
-                              await notifyCustomerTransferredAction({
-                                paymentCode: activePayment.paymentCode,
-                                totalVnd: activePayment.totalVnd,
-                                customerName,
-                                contact,
-                              });
+                              setErrorMessage(null);
+                              const res = await notifyCustomerTransferredAction(
+                                {
+                                  paymentCode: activePayment.paymentCode,
+                                  totalVnd: activePayment.totalVnd,
+                                  customerName,
+                                  contact,
+                                },
+                              );
                               setNotifyingTransfer(false);
+                              if (!res.ok) {
+                                setErrorMessage(res.message);
+                                return;
+                              }
                               setTransferNotified(true);
                             }}
                             className="min-h-[48px] w-full rounded-2xl bg-emerald-400 text-sm font-extrabold text-[#070A1A] shadow-[0_10px_28px_-10px_rgba(52,211,153,0.7)] hover:bg-emerald-300 disabled:opacity-60"
