@@ -27,7 +27,7 @@ async function OrderHistoryLoader() {
     supabase
       .from("requests")
       .select(
-        "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, created_at",
+        "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, quoted_price_vnd, quote_note, quoted_at, quote_payment_code, created_at",
       )
       .eq("user_id", user.id)
       .order("created_at", { ascending: false }),

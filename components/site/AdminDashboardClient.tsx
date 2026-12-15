@@ -14,25 +14,35 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  MessageCircle,
   Package,
+  Paperclip,
   Play,
   RefreshCw,
   Send,
   ShieldCheck,
+  Tag,
   Trash2,
   Zap,
 } from "lucide-react";
 import {
+  adminReplySupportAction,
   cancelOrderAction,
   confirmOrderPaidAction,
   deleteRequestAction,
   deliverOrderAction,
   expireStaleOrdersAction,
+  quoteRequestAction,
   startOrderWorkAction,
   updateRequestStatusAction,
 } from "@/app/actions";
 import { formatVnd } from "@/lib/format";
-import type { CustomerRequest, OrderWithItems } from "@/lib/types";
+import type {
+  CustomerRequest,
+  OrderAttachment,
+  OrderWithItems,
+  SupportMessage,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -92,18 +102,62 @@ type ConfirmModalState =
   | { type: "deliver"; order: OrderWithItems }
   | null;
 
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function AttachmentChips({ files }: { files?: OrderAttachment[] | null }) {
+  if (!files || files.length === 0) return null;
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand-mu)]">
+        <Paperclip className="h-3.5 w-3.5 text-[var(--brand-a4)]" />
+        Tệp đính kèm ({files.length}):
+      </span>
+      {files.map((file, idx) => (
+        <a
+          key={`${file.url}-${idx}`}
+          href={file.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--brand-a4)]/35 bg-[var(--brand-a4)]/10 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-a4)]/20"
+        >
+          <span className="max-w-[200px] truncate">{file.name}</span>
+          {file.size > 0 && (
+            <span className="text-[10px] text-[var(--brand-mu)]">
+              ({formatFileSize(file.size)})
+            </span>
+          )}
+          <ExternalLink className="h-3 w-3 shrink-0 text-[var(--brand-a4)]" />
+        </a>
+      ))}
+    </div>
+  );
+}
+
 export function AdminDashboardClient({
   adminEmail,
   orders: initialOrders,
   requests: initialRequests,
+  supportMessages: initialSupportMessages,
 }: {
   adminEmail: string;
   orders: OrderWithItems[];
   requests: CustomerRequest[];
+  supportMessages: SupportMessage[];
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<OrderWithItems[]>(initialOrders);
   const [requests, setRequests] = useState<CustomerRequest[]>(initialRequests);
+  const [messages, setMessages] = useState<SupportMessage[]>(
+    initialSupportMessages,
+  );
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [busyReplyKey, setBusyReplyKey] = useState<string | null>(null);
+  const [quotePrices, setQuotePrices] = useState<Record<string, string>>({});
+  const [quoteNotes, setQuoteNotes] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<"all" | OrderStage>("pending");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
@@ -328,6 +382,123 @@ export function AdminDashboardClient({
     setRequests((prev) => prev.filter((r) => r.id !== reqId));
     startRefresh(() => router.refresh());
   };
+
+  const handleQuoteRequest = async (req: CustomerRequest) => {
+    const rawPrice = (
+      quotePrices[req.id] ??
+      (req.quoted_price_vnd ? String(req.quoted_price_vnd) : "")
+    ).replace(/[^\d]/g, "");
+    const priceVnd = Number(rawPrice);
+    if (!Number.isFinite(priceVnd) || priceVnd < 1000) {
+      setFeedback({
+        type: "error",
+        text: "Vui lòng nhập số tiền báo giá hợp lệ (tối thiểu 1.000đ).",
+      });
+      return;
+    }
+
+    const note = (quoteNotes[req.id] ?? req.quote_note ?? "").trim();
+    setBusyReqId(req.id);
+    setFeedback(null);
+    const res = await quoteRequestAction({
+      requestId: req.id,
+      priceVnd,
+      quoteNote: note,
+    });
+    setBusyReqId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setFeedback({ type: "success", text: res.message });
+    setRequests((prev) =>
+      prev.map((r) =>
+        r.id === req.id
+          ? {
+              ...r,
+              status: "quoted",
+              quoted_price_vnd: priceVnd,
+              quote_note: note || null,
+              quoted_at: new Date().toISOString(),
+              quote_payment_code: res.paymentCode ?? r.quote_payment_code,
+            }
+          : r,
+      ),
+    );
+    startRefresh(() => router.refresh());
+  };
+
+  const handleSendAdminReply = async (opts: {
+    key: string;
+    orderId?: string;
+    sessionId?: string;
+  }) => {
+    const text = (replyDrafts[opts.key] ?? "").trim();
+    if (!text) return;
+
+    setBusyReplyKey(opts.key);
+    setFeedback(null);
+    const res = await adminReplySupportAction({
+      orderId: opts.orderId,
+      sessionId: opts.sessionId,
+      message: text,
+    });
+    setBusyReplyKey(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setReplyDrafts((prev) => ({ ...prev, [opts.key]: "" }));
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `local-${Date.now()}`,
+        order_id: opts.orderId ?? null,
+        session_id: opts.orderId ? null : (opts.sessionId ?? null),
+        sender: "admin",
+        sender_name: adminEmail.split("@")[0] || "Admin",
+        message: text,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    setFeedback({ type: "success", text: res.message });
+  };
+
+  // Group standalone chatbot threads (no order_id) by session_id, newest first
+  const chatbotThreads = (() => {
+    const map = new Map<string, SupportMessage[]>();
+    for (const msg of messages) {
+      if (msg.order_id || !msg.session_id) continue;
+      const list = map.get(msg.session_id) ?? [];
+      list.push(msg);
+      map.set(msg.session_id, list);
+    }
+    return Array.from(map.entries())
+      .map(([sessionId, thread]) => {
+        const sorted = [...thread].sort(
+          (a, b) =>
+            new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+        );
+        const last = sorted[sorted.length - 1];
+        const customerName =
+          sorted.find((m) => m.sender === "customer")?.sender_name ||
+          "Khách web";
+        return {
+          sessionId,
+          customerName,
+          messages: sorted,
+          lastAt: last?.created_at ?? "",
+          needsReply: last?.sender === "customer",
+        };
+      })
+      .sort(
+        (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime(),
+      );
+  })();
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-20 pt-28 sm:px-6">
@@ -635,6 +806,105 @@ export function AdminDashboardClient({
                     </p>
                   )}
 
+                  <AttachmentChips files={order.attachment_urls} />
+
+                  {/* Per-order 2-way chat */}
+                  {(() => {
+                    const orderMsgs = messages
+                      .filter((m) => m.order_id === order.id)
+                      .sort(
+                        (a, b) =>
+                          new Date(a.created_at).getTime() -
+                          new Date(b.created_at).getTime(),
+                      );
+                    const replyKey = `order:${order.id}`;
+                    const draft = replyDrafts[replyKey] ?? "";
+                    const isReplying = busyReplyKey === replyKey;
+                    const hasUnanswered =
+                      orderMsgs.length > 0 &&
+                      orderMsgs[orderMsgs.length - 1].sender === "customer";
+
+                    return (
+                      <div className="mt-3.5 rounded-2xl border border-[var(--brand-line)] bg-[#0A0922]/70 p-3.5">
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-white">
+                          <span className="inline-flex items-center gap-1.5">
+                            <MessageCircle className="h-3.5 w-3.5 text-[var(--brand-a4)]" />
+                            Chat riêng đơn {order.payment_code} ({orderMsgs.length})
+                          </span>
+                          {hasUnanswered && (
+                            <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                              Khách đang chờ trả lời
+                            </span>
+                          )}
+                        </div>
+
+                        {orderMsgs.length > 0 && (
+                          <div className="mt-2.5 max-h-48 space-y-2 overflow-y-auto pr-1 text-xs">
+                            {orderMsgs.map((m) => (
+                              <div
+                                key={m.id}
+                                className={cn(
+                                  "rounded-xl px-3 py-2",
+                                  m.sender === "admin"
+                                    ? "ml-6 border border-[var(--brand-a4)]/30 bg-[var(--brand-a4)]/15 text-white"
+                                    : "mr-6 border border-white/10 bg-white/[0.05] text-white",
+                                )}
+                              >
+                                <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[var(--brand-mu)]">
+                                  <span className="font-semibold text-white/90">
+                                    {m.sender === "admin"
+                                      ? `Admin (${m.sender_name || "Studio"})`
+                                      : m.sender_name || order.customer_name}
+                                  </span>
+                                  <span>{formatDateTimeVn(m.created_at)}</span>
+                                </div>
+                                <p className="whitespace-pre-wrap leading-relaxed">
+                                  {m.message}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleSendAdminReply({
+                              key: replyKey,
+                              orderId: order.id,
+                            });
+                          }}
+                          className="mt-2.5 flex items-center gap-2"
+                        >
+                          <Input
+                            type="text"
+                            value={draft}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({
+                                ...prev,
+                                [replyKey]: e.target.value,
+                              }))
+                            }
+                            placeholder="Nhập tin nhắn trả lời khách trên trang đơn hàng..."
+                            className="h-9 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+                          />
+                          <Button
+                            type="submit"
+                            disabled={isReplying || !draft.trim()}
+                            className="h-9 shrink-0 rounded-xl bg-[var(--brand-a4)] px-3.5 text-xs font-extrabold text-[var(--brand-ink)] hover:bg-white"
+                          >
+                            {isReplying ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Send className="h-3.5 w-3.5" />
+                            )}
+                            <span>Trả lời</span>
+                          </Button>
+                        </form>
+                      </div>
+                    );
+                  })()}
+
                   {/* Strict step-by-step controls */}
                   {stage === "pending" && (
                     <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5">
@@ -750,6 +1020,119 @@ export function AdminDashboardClient({
         )}
       </section>
 
+      {/* Chatbot Out-of-scope Inbox */}
+      <section className="mt-12 space-y-4">
+        <div className="flex items-center gap-2 text-lg font-bold text-white">
+          <MessageCircle className="h-5 w-5 text-[var(--brand-a4)]" />
+          <h2>Hộp thư Chatbot ngoài lề ({chatbotThreads.length})</h2>
+        </div>
+
+        {chatbotThreads.length === 0 ? (
+          <div className="glass-surface rounded-3xl p-7 text-center text-sm text-[var(--brand-mu)]">
+            Chưa có câu hỏi ngoài lề nào từ Chatbot. Khi khách hỏi câu ngoài gợi ý, tin nhắn sẽ hiện ở đây để Admin trả lời trực tiếp.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {chatbotThreads.map((thread) => {
+              const replyKey = `session:${thread.sessionId}`;
+              const draft = replyDrafts[replyKey] ?? "";
+              const isReplying = busyReplyKey === replyKey;
+              return (
+                <div
+                  key={thread.sessionId}
+                  className="glass-surface rounded-3xl p-5 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brand-line)] pb-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-white">
+                        {thread.customerName}
+                      </span>
+                      <span className="rounded-full border border-[var(--brand-line)] bg-white/[0.05] px-2.5 py-0.5 font-mono text-[11px] text-[var(--brand-mu)]">
+                        Phiên {thread.sessionId.slice(0, 10)}
+                      </span>
+                      {thread.needsReply ? (
+                        <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+                          Chờ Admin trả lời
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
+                          Đã trả lời
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--brand-mu)]">
+                      Cập nhật: {formatDateTimeVn(thread.lastAt)}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
+                    {thread.messages.map((m) => (
+                      <div
+                        key={m.id}
+                        className={cn(
+                          "rounded-xl px-3 py-2",
+                          m.sender === "admin"
+                            ? "ml-6 border border-[var(--brand-a4)]/30 bg-[var(--brand-a4)]/15 text-white"
+                            : "mr-6 border border-white/10 bg-white/[0.05] text-white",
+                        )}
+                      >
+                        <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[var(--brand-mu)]">
+                          <span className="font-semibold text-white/90">
+                            {m.sender === "admin"
+                              ? `Admin (${m.sender_name || "Studio"})`
+                              : m.sender_name || "Khách web"}
+                          </span>
+                          <span>{formatDateTimeVn(m.created_at)}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap leading-relaxed">
+                          {m.message}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleSendAdminReply({
+                        key: replyKey,
+                        sessionId: thread.sessionId,
+                      });
+                    }}
+                    className="mt-3 flex items-center gap-2"
+                  >
+                    <Input
+                      type="text"
+                      value={draft}
+                      onChange={(e) =>
+                        setReplyDrafts((prev) => ({
+                          ...prev,
+                          [replyKey]: e.target.value,
+                        }))
+                      }
+                      placeholder="Nhập câu trả lời (sẽ hiện trực tiếp trên Chatbot của khách)..."
+                      className="h-10 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+                    />
+                    <Button
+                      type="submit"
+                      disabled={isReplying || !draft.trim()}
+                      className="h-10 shrink-0 rounded-xl bg-[var(--brand-a4)] px-4 text-xs font-extrabold text-[var(--brand-ink)] hover:bg-white"
+                    >
+                      {isReplying ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5" />
+                      )}
+                      <span>Trả lời</span>
+                    </Button>
+                  </form>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* Quote requests */}
       <section className="mt-12 space-y-4">
         <div className="flex items-center gap-2 text-lg font-bold text-white">
@@ -768,11 +1151,19 @@ export function AdminDashboardClient({
               const statusLabel =
                 req.status === "completed"
                   ? "Hoàn thành"
-                  : req.status === "contacted"
-                    ? "Đã liên hệ"
-                    : req.status === "cancelled"
-                      ? "Đã hủy"
-                      : "Mới";
+                  : req.status === "quoted"
+                    ? "Đã báo giá"
+                    : req.status === "contacted"
+                      ? "Đã liên hệ"
+                      : req.status === "cancelled"
+                        ? "Đã hủy"
+                        : "Mới";
+              const currentPriceInput =
+                quotePrices[req.id] ??
+                (req.quoted_price_vnd ? String(req.quoted_price_vnd) : "");
+              const currentNoteInput =
+                quoteNotes[req.id] ?? req.quote_note ?? "";
+
               return (
                 <div
                   key={req.id}
@@ -797,18 +1188,96 @@ export function AdminDashboardClient({
                           "rounded-full border px-2.5 py-0.5 text-xs font-bold",
                           req.status === "completed"
                             ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
-                            : req.status === "contacted"
-                              ? "border-sky-400/40 bg-sky-500/15 text-sky-200"
-                              : "border-amber-400/40 bg-amber-500/15 text-amber-200",
+                            : req.status === "quoted"
+                              ? "border-[var(--brand-a4)]/50 bg-[var(--brand-a4)]/20 text-[var(--brand-a4)]"
+                              : req.status === "contacted"
+                                ? "border-sky-400/40 bg-sky-500/15 text-sky-200"
+                                : "border-amber-400/40 bg-amber-500/15 text-amber-200",
                         )}
                       >
                         {statusLabel}
                       </span>
                     </div>
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-[var(--brand-mu)]">
+                  <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[var(--brand-mu)]">
                     {req.details}
                   </p>
+
+                  <AttachmentChips files={req.attachment_urls} />
+
+                  {/* Current quote summary */}
+                  {req.quoted_price_vnd && (
+                    <div className="mt-3 rounded-2xl border border-[var(--brand-a4)]/35 bg-[var(--brand-a4)]/10 px-3.5 py-2.5 text-xs text-white">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-[var(--brand-a4)]">
+                          <Tag className="h-3.5 w-3.5" />
+                          Đã báo giá: {formatVnd(req.quoted_price_vnd)}
+                        </span>
+                        {req.quote_payment_code && (
+                          <span className="font-mono text-[11px] text-white/90">
+                            Mã CK: {req.quote_payment_code}
+                          </span>
+                        )}
+                      </div>
+                      {req.quote_note && (
+                        <p className="mt-1 text-[var(--brand-mu)]">
+                          Ghi chú: {req.quote_note}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Admin on-web quoting form */}
+                  {req.status !== "completed" && req.status !== "cancelled" && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleQuoteRequest(req);
+                      }}
+                      className="mt-3 grid gap-2 rounded-2xl border border-[var(--brand-line)] bg-white/[0.03] p-3 sm:grid-cols-[160px_1fr_auto]"
+                    >
+                      <Input
+                        type="number"
+                        min={1000}
+                        step={1000}
+                        value={currentPriceInput}
+                        onChange={(e) =>
+                          setQuotePrices((prev) => ({
+                            ...prev,
+                            [req.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Giá báo (VNĐ)"
+                        className="h-9 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-xs text-white"
+                      />
+                      <Input
+                        type="text"
+                        value={currentNoteInput}
+                        onChange={(e) =>
+                          setQuoteNotes((prev) => ({
+                            ...prev,
+                            [req.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Ghi chú báo giá (thời gian giao, chi tiết hạng mục...)"
+                        className="h-9 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-xs text-white"
+                      />
+                      <Button
+                        type="submit"
+                        disabled={isReqBusy}
+                        className="h-9 rounded-xl bg-[var(--brand-a4)] px-3.5 text-xs font-extrabold text-[var(--brand-ink)] hover:bg-white"
+                      >
+                        {isReqBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Tag className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {req.quoted_price_vnd ? "Cập nhật giá" : "Gửi báo giá"}
+                        </span>
+                      </Button>
+                    </form>
+                  )}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brand-line)] pt-3">
                     <span className="text-[11px] text-[var(--brand-mu)]/80">
                       Gửi lúc {formatDateTimeVn(req.created_at)}

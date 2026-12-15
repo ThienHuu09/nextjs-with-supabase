@@ -296,14 +296,61 @@ export function OrderHistoryClient({
                   <span className="rounded-full border border-[var(--brand-line)] bg-white/[0.06] px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-a4)]">
                     {req.status === "completed"
                       ? "Hoàn thành"
-                      : req.status === "contacted"
-                        ? "Đã liên hệ"
-                        : "Mới gửi"}
+                      : req.status === "quoted"
+                        ? "Đã báo giá"
+                        : req.status === "contacted"
+                          ? "Đã liên hệ"
+                          : "Mới gửi"}
                   </span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-[var(--brand-mu)]">
                   {req.details}
                 </p>
+
+                {req.quoted_price_vnd && req.quoted_price_vnd > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/15 p-3.5">
+                    <div>
+                      <div className="text-xs font-semibold text-emerald-200">
+                        Báo giá từ 3D&amp;Slide Studio
+                      </div>
+                      <div className="font-display text-xl font-extrabold text-white">
+                        {formatVnd(req.quoted_price_vnd)}
+                      </div>
+                      {req.quote_note && (
+                        <p className="mt-0.5 text-xs text-emerald-100/90">
+                          {req.quote_note}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        const cfg = getSepayConfig();
+                        const code =
+                          req.quote_payment_code || `QUOTE${req.id.slice(0, 6).toUpperCase()}`;
+                        setActivePayment({
+                          paymentCode: code,
+                          totalVnd: req.quoted_price_vnd!,
+                          qrUrl: buildSepayQrUrl({
+                            amount: req.quoted_price_vnd!,
+                            des: code,
+                            showinfo: true,
+                          }),
+                          bank: cfg.bank,
+                          acc: cfg.acc,
+                          holder: cfg.holder,
+                          store: cfg.store,
+                        });
+                        openCart();
+                      }}
+                      className="min-h-[42px] rounded-2xl bg-[var(--brand-a4)] px-4 text-xs font-extrabold text-[var(--brand-ink)] hover:bg-white"
+                    >
+                      <QrCode className="h-4 w-4" />
+                      <span>Quét mã QR thanh toán</span>
+                    </Button>
+                  </div>
+                )}
+
                 <p className="mt-2 text-[11px] text-[var(--brand-mu)]/80">
                   Gửi lúc {formatDateTimeVi(req.created_at)}
                 </p>

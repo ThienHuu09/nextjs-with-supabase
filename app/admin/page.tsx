@@ -8,7 +8,12 @@ import { Navbar } from "@/components/site/Navbar";
 import { isAdminEmail } from "@/lib/admin-auth";
 import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import type { CustomerRequest, OrderItem, OrderWithItems } from "@/lib/types";
+import type {
+  CustomerRequest,
+  OrderItem,
+  OrderWithItems,
+  SupportMessage,
+} from "@/lib/types";
 
 async function AdminLoader() {
   const supabase = await createClient();
@@ -45,22 +50,27 @@ async function AdminLoader() {
 
   const db = hasAdminClientConfig() ? createAdminClient() : supabase;
 
-  const [ordersRes, requestsRes, servicesRes] = await Promise.all([
+  const [ordersRes, requestsRes, servicesRes, messagesRes] = await Promise.all([
     db
       .from("cart_orders")
       .select(
-        "id, payment_code, public_token, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, fulfillment_status, started_at, delivery_url, delivery_note, delivered_at, warranty_until, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
+        "id, payment_code, public_token, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, fulfillment_status, started_at, delivery_url, delivery_note, delivered_at, warranty_until, attachment_urls, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
       )
       .order("created_at", { ascending: false })
       .limit(100),
     db
       .from("requests")
       .select(
-        "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, created_at",
+        "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, attachment_urls, quoted_price_vnd, quote_note, quoted_at, quote_payment_code, created_at",
       )
       .order("created_at", { ascending: false })
       .limit(100),
     db.from("services").select("id, name"),
+    db
+      .from("support_messages")
+      .select("id, session_id, order_id, sender, sender_name, message, created_at")
+      .order("created_at", { ascending: true })
+      .limit(300),
   ]);
 
   const serviceNameMap = new Map(
@@ -78,11 +88,14 @@ async function AdminLoader() {
     service_name: serviceNameMap.get(row.service_id as string),
   }));
 
+  const supportMessages = (messagesRes.data ?? []) as SupportMessage[];
+
   return (
     <AdminDashboardClient
       adminEmail={user.email ?? ""}
       orders={orders}
       requests={requests}
+      supportMessages={supportMessages}
     />
   );
 }

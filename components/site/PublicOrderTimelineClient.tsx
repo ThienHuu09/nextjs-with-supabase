@@ -11,13 +11,18 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  MessageCircle,
+  Send,
   ShieldCheck,
   Zap,
 } from "lucide-react";
-import { notifyCustomerTransferredAction } from "@/app/actions";
+import {
+  notifyCustomerTransferredAction,
+  sendOrderChatMessageAction,
+} from "@/app/actions";
 import { formatVnd } from "@/lib/format";
 import { buildSepayQrUrl, getSepayConfig } from "@/lib/sepay";
-import type { PublicOrderTimeline } from "@/lib/types";
+import type { PublicOrderTimeline, SupportMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -74,6 +79,9 @@ export function PublicOrderTimelineClient({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [notifying, setNotifying] = useState(false);
   const [notified, setNotified] = useState(false);
+  const [chatMessages, setChatMessages] = useState<SupportMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [sendingChat, setSendingChat] = useState(false);
   const [, setTick] = useState(0);
 
   // Poll server every 20 seconds ONLY when tab is visible
@@ -107,10 +115,31 @@ export function PublicOrderTimelineClient({
     // Update warranty countdown every 60s
     const minuteTimer = window.setInterval(() => setTick((t) => t + 1), 60000);
 
+    // Poll per-order 2-way chat every 10s while visible
+    const refreshChat = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch(
+          `/api/chat?token=${encodeURIComponent(token)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { messages?: SupportMessage[] };
+        if (!cancelled && Array.isArray(data.messages)) {
+          setChatMessages(data.messages);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+    refreshChat();
+    const chatTimer = window.setInterval(refreshChat, 10000);
+
     return () => {
       cancelled = true;
       window.clearInterval(interval);
       window.clearInterval(minuteTimer);
+      window.clearInterval(chatTimer);
       document.removeEventListener("visibilitychange", onVisChange);
     };
   }, [token]);
@@ -476,6 +505,106 @@ export function PublicOrderTimelineClient({
             Đơn hàng này đã bị hủy hoặc hết hạn thanh toán.
           </div>
         )}
+      </div>
+
+      {/* Per-Order Private 2-Way Chat */}
+      <div className="glass-surface mt-6 rounded-3xl p-5 sm:p-6">
+        <div className="flex items-center gap-2 border-b border-[var(--brand-line)] pb-3">
+          <MessageCircle className="h-5 w-5 text-[var(--brand-a4)]" />
+          <div>
+            <h2 className="font-display text-base font-extrabold text-white">
+              Hỏi đáp trực tiếp cho đơn {order.payment_code}
+            </h2>
+            <p className="text-xs text-[var(--brand-mu)]">
+              Có câu hỏi ngoài lề hoặc cần dặn dò thêm? Nhắn tại đây, Admin sẽ
+              trả lời trực tiếp.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 max-h-64 space-y-2.5 overflow-y-auto pr-1 text-xs sm:text-sm">
+          {chatMessages.length === 0 ? (
+            <p className="py-4 text-center text-xs text-[var(--brand-mu)]">
+              Chưa có tin nhắn nào cho đơn này.
+            </p>
+          ) : (
+            chatMessages.map((msg) => (
+              <div
+                key={msg.id}
+                className={cn(
+                  "flex",
+                  msg.sender === "customer" ? "justify-end" : "justify-start",
+                )}
+              >
+                <div
+                  className={cn(
+                    "max-w-[85%] rounded-2xl px-3.5 py-2.5 leading-relaxed",
+                    msg.sender === "customer"
+                      ? "rounded-br-sm bg-[var(--brand-a1)] text-white"
+                      : "rounded-bl-sm border border-emerald-400/35 bg-emerald-500/15 text-emerald-100",
+                  )}
+                >
+                  {msg.sender === "admin" && (
+                    <div className="mb-0.5 text-[10px] font-bold text-emerald-300">
+                      Admin ({msg.sender_name || "3D&Slide Studio"})
+                    </div>
+                  )}
+                  <div>{msg.message}</div>
+                  <div className="mt-1 text-[10px] opacity-65">
+                    {formatVnDateTime(msg.created_at)}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const text = chatInput.trim();
+            if (!text || sendingChat) return;
+            setSendingChat(true);
+            const res = await sendOrderChatMessageAction({
+              token,
+              message: text,
+            });
+            setSendingChat(false);
+            if (res.ok) {
+              setChatInput("");
+              setChatMessages((prev) => [
+                ...prev,
+                {
+                  id: `local-${Date.now()}`,
+                  sender: "customer",
+                  sender_name: order.customer_name,
+                  message: text,
+                  created_at: new Date().toISOString(),
+                },
+              ]);
+            }
+          }}
+          className="mt-4 flex items-center gap-2"
+        >
+          <input
+            type="text"
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            placeholder="Nhập câu hỏi cho Admin về đơn này..."
+            className="h-11 flex-1 rounded-xl border border-[var(--brand-line)] bg-white/[0.06] px-3.5 text-sm text-white placeholder:text-[var(--brand-mu)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--brand-a4)]"
+          />
+          <Button
+            type="submit"
+            disabled={sendingChat}
+            className="h-11 rounded-xl bg-[var(--brand-a4)] px-4 text-sm font-bold text-[var(--brand-ink)] hover:bg-white"
+          >
+            {sendingChat ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Send className="h-4 w-4" />
+            )}
+          </Button>
+        </form>
       </div>
     </div>
   );

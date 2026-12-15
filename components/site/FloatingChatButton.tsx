@@ -17,9 +17,12 @@ import { useCart } from "./CartProvider";
 
 interface ChatMessage {
   id: string;
-  sender: "bot" | "user";
+  sender: "bot" | "user" | "admin";
+  senderName?: string | null;
   text: string;
 }
+
+const CHAT_SESSION_KEY = "studio_chat_session_v1";
 
 interface QuickFaq {
   id: string;
@@ -144,6 +147,8 @@ export function FloatingChatButton() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"bot" | "contact">("bot");
   const [input, setInput] = useState("");
+  const [sessionId, setSessionId] = useState<string>("");
+  const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
@@ -156,11 +161,68 @@ export function FloatingChatButton() {
   const { isMobile } = useDeviceType();
   const { isOpen: cartOpen, itemCount, activePayment } = useCart();
 
+  // Initialize persistent sessionId in localStorage for 2-way admin replies
+  useEffect(() => {
+    try {
+      let sid = window.localStorage.getItem(CHAT_SESSION_KEY);
+      if (!sid || sid.length < 8) {
+        sid = `chat-${crypto.randomUUID().slice(0, 12)}`;
+        window.localStorage.setItem(CHAT_SESSION_KEY, sid);
+      }
+      setSessionId(sid);
+    } catch {
+      setSessionId(`chat-${Date.now()}`);
+    }
+  }, []);
+
+  // Poll Admin replies every 10s while Chatbot tab is open
+  useEffect(() => {
+    if (!open || tab !== "bot" || !sessionId) return;
+    let cancelled = false;
+
+    const loadReplies = async () => {
+      try {
+        const res = await fetch(
+          `/api/chat?sessionId=${encodeURIComponent(sessionId)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          messages?: Array<{
+            id: string;
+            sender: "customer" | "admin";
+            sender_name: string | null;
+            message: string;
+          }>;
+        };
+        if (!cancelled && Array.isArray(data.messages)) {
+          setLiveMessages(
+            data.messages.map((m) => ({
+              id: `db-${m.id}`,
+              sender: m.sender === "admin" ? "admin" : "user",
+              senderName: m.sender_name,
+              text: m.message,
+            })),
+          );
+        }
+      } catch {
+        // Retry on next tick
+      }
+    };
+
+    loadReplies();
+    const interval = window.setInterval(loadReplies, 10000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [open, tab, sessionId]);
+
   useEffect(() => {
     if (open && tab === "bot") {
       listEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, open, tab]);
+  }, [messages, liveMessages, open, tab]);
 
   // Hide while CartDrawer is open so it never overlaps modal controls
   if (cartOpen) return null;
@@ -193,18 +255,22 @@ export function FloatingChatButton() {
       return;
     }
 
-    // Outside if-else rules: forward to Admin Discord and tell customer to wait / contact tech
+    // Outside if-else rules: save to Supabase support_messages + forward to Discord so Admin can reply directly in /admin
+    const activeSid = sessionId || `chat-${Date.now()}`;
     setMessages((prev) => [
       ...prev,
-      { id: `u-${Date.now()}`, sender: "user", text },
       {
         id: `b-${Date.now() + 1}`,
         sender: "bot",
-        text: "Câu hỏi này mình đã chuyển tới Admin để hỗ trợ trực tiếp cho bạn! Bạn vui lòng chờ Admin phản hồi (nhớ để lại Zalo/SĐT nếu cần), hoặc bấm sang tab \"Liên hệ kỹ thuật\" để nhắn ngay Facebook Hữu hoặc Cường nhé.",
+        text: "Câu hỏi của bạn đã được gửi trực tiếp tới trang Admin! Câu trả lời của Admin sẽ hiện ngay tại khung chat này (tự cập nhật mỗi 10 giây).",
       },
     ]);
 
-    await sendSupportQuestionAction({ question: text });
+    await sendSupportQuestionAction({ sessionId: activeSid, question: text });
+    setLiveMessages((prev) => [
+      ...prev,
+      { id: `local-${Date.now()}`, sender: "user", text },
+    ]);
   };
 
   return (
@@ -279,7 +345,7 @@ export function FloatingChatButton() {
             <>
               {/* Messages */}
               <div className="max-h-64 space-y-2.5 overflow-y-auto px-3.5 py-3 text-xs">
-                {messages.map((msg) => (
+                {[...messages, ...liveMessages].map((msg) => (
                   <div
                     key={msg.id}
                     className={cn(
@@ -292,9 +358,16 @@ export function FloatingChatButton() {
                         "max-w-[86%] rounded-2xl px-3.5 py-2.5 leading-relaxed",
                         msg.sender === "user"
                           ? "rounded-br-sm bg-[var(--brand-a1)] text-white"
-                          : "rounded-bl-sm border border-[var(--brand-line)] bg-white/[0.06] text-[var(--brand-tx)]",
+                          : msg.sender === "admin"
+                            ? "rounded-bl-sm border border-emerald-400/40 bg-emerald-500/15 text-emerald-100"
+                            : "rounded-bl-sm border border-[var(--brand-line)] bg-white/[0.06] text-[var(--brand-tx)]",
                       )}
                     >
+                      {msg.sender === "admin" && (
+                        <div className="mb-0.5 text-[10px] font-bold text-emerald-300">
+                          Admin ({msg.senderName || "3D&Slide Studio"})
+                        </div>
+                      )}
                       {msg.text}
                     </div>
                   </div>

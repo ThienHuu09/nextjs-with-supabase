@@ -17,7 +17,7 @@ import {
 import { submitRequestAction, type SubmitRequestState } from "@/app/actions";
 import { computeEstimatedPrice, formatVnd } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import type { ServiceWithAddons } from "@/lib/types";
+import type { OrderAttachment, ServiceWithAddons } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCart } from "./CartProvider";
 import { ScrollReveal, TiltCard } from "./Effects";
+import { FileAttachmentPicker } from "./FileAttachmentPicker";
 
 const initialState: SubmitRequestState = { status: "idle" };
 
@@ -54,6 +55,7 @@ export function ServicesAndRequestClient({
     useState<string>(defaultQuoteOrFirst);
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [isRush, setIsRush] = useState(false);
+  const [quoteFiles, setQuoteFiles] = useState<OrderAttachment[]>([]);
   const [showSuccessBanner, setShowSuccessBanner] = useState(false);
   const [defaultCustomerName, setDefaultCustomerName] = useState("");
   const [defaultContact, setDefaultContact] = useState("");
@@ -170,6 +172,7 @@ export function ServicesAndRequestClient({
       setSelectedServiceId(defaultQuoteOrFirst);
       setSelectedAddonIds([]);
       setIsRush(false);
+      setQuoteFiles([]);
       setShowSuccessBanner(true);
     } else if (state.status === "error") {
       setShowSuccessBanner(false);
@@ -710,6 +713,21 @@ export function ServicesAndRequestClient({
                       {state.fieldErrors.details}
                     </p>
                   )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold text-white">
+                    Đính kèm file tham khảo (không bắt buộc)
+                  </Label>
+                  <FileAttachmentPicker
+                    files={quoteFiles}
+                    onChange={setQuoteFiles}
+                  />
+                  <input
+                    type="hidden"
+                    name="attachment_urls"
+                    value={JSON.stringify(quoteFiles)}
+                  />
                 </div>
 
                 <div className="space-y-2">

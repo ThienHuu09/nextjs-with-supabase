@@ -25,11 +25,13 @@ import {
 import { formatVnd } from "@/lib/format";
 import { useDeviceType } from "@/lib/hooks/useDeviceType";
 import { createClient } from "@/lib/supabase/client";
+import type { OrderAttachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { computeCartItemUnitPrice, useCart } from "./CartProvider";
+import { FileAttachmentPicker } from "./FileAttachmentPicker";
 
 export function CartDrawer() {
   const {
@@ -52,6 +54,7 @@ export function CartDrawer() {
   const [contact, setContact] = useState("");
   const [details, setDetails] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [attachments, setAttachments] = useState<OrderAttachment[]>([]);
   const [website, setWebsite] = useState("");
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -137,6 +140,7 @@ export function CartDrawer() {
         details,
         deadline,
         website,
+        attachments,
         items: items.map((item) => ({
           serviceId: item.serviceId,
           addonIds: item.addonIds,
@@ -154,6 +158,7 @@ export function CartDrawer() {
 
       setPaymentConfirmed(false);
       setTransferNotified(false);
+      setAttachments([]);
       setActivePayment({
         paymentCode: result.paymentCode,
         publicToken: result.publicToken,
@@ -693,6 +698,17 @@ export function CartDrawer() {
                         onChange={(e) => setDetails(e.target.value)}
                         placeholder="Chủ đề slide, số lượng slide, link Google Docs/Drive..."
                         className="w-full rounded-xl border border-[var(--brand-line)] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder:text-[var(--brand-mu)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--brand-a4)]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-white">
+                        File tài liệu đính kèm (Ảnh, PDF, Word, Excel, PPTX...)
+                      </Label>
+                      <FileAttachmentPicker
+                        files={attachments}
+                        onChange={setAttachments}
+                        compact
                       />
                     </div>
 

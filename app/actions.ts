@@ -162,6 +162,30 @@ export async function submitRequestAction(
 
   const safeIsRush = service.allows_rush ? parsed.data.is_rush : false;
 
+  const rawAttachments = String(formData.get("attachment_urls") ?? "[]");
+  let parsedAttachments: Array<{ name: string; url: string; size: number }> = [];
+  try {
+    const arr = JSON.parse(rawAttachments);
+    if (Array.isArray(arr)) {
+      parsedAttachments = arr
+        .slice(0, 5)
+        .filter(
+          (a) =>
+            a &&
+            typeof a.name === "string" &&
+            typeof a.url === "string" &&
+            /^https?:\/\//i.test(a.url),
+        )
+        .map((a) => ({
+          name: a.name.slice(0, 200),
+          url: a.url,
+          size: Number(a.size) || 0,
+        }));
+    }
+  } catch {
+    parsedAttachments = [];
+  }
+
   const basePayload = {
     customer_name: parsed.data.customer_name,
     contact: parsed.data.contact,
@@ -171,6 +195,7 @@ export async function submitRequestAction(
     details: parsed.data.details,
     deadline: parsedDeadline,
     status: "new",
+    attachment_urls: parsedAttachments,
   };
 
   // IMPORTANT: Never chain .select() after .insert() because anon only has INSERT permission
@@ -225,6 +250,12 @@ const cartOrderItemSchema = z.object({
   quantity: z.number().int().min(1).max(20),
 });
 
+const attachmentSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  url: z.string().url(),
+  size: z.number().nonnegative().max(10 * 1024 * 1024),
+});
+
 const createCartOrderSchema = z.object({
   customer_name: z
     .string()
@@ -248,6 +279,7 @@ const createCartOrderSchema = z.object({
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
   website: z.string().optional(),
+  attachments: z.array(attachmentSchema).max(5).optional().default([]),
   items: z
     .array(cartOrderItemSchema)
     .min(1, "Giỏ hàng đang trống. Vui lòng chọn ít nhất 1 gói dịch vụ.")
@@ -449,6 +481,7 @@ export async function createCartOrderAction(
     total_vnd: totalVnd,
     payment_status: "pending",
     fulfillment_status: "waiting_payment",
+    attachment_urls: parsed.data.attachments,
   });
 
   // Fallback if migration 007 hasn't added public_token yet
@@ -1018,18 +1051,163 @@ export async function deliverOrderAction(params: {
 }
 
 export async function sendSupportQuestionAction(params: {
+  sessionId: string;
   question: string;
-  contact?: string;
+  senderName?: string;
 }): Promise<{ ok: boolean }> {
   const question = params.question.trim();
-  if (question.length < 2 || question.length > 1000) {
+  const sessionId = params.sessionId.trim();
+  if (
+    question.length < 1 ||
+    question.length > 2000 ||
+    sessionId.length < 8 ||
+    sessionId.length > 80
+  ) {
     return { ok: false };
+  }
+
+  if (hasEnvVars) {
+    const supabase = await createClient();
+    await supabase
+      .from("support_messages")
+      .insert({
+        session_id: sessionId,
+        sender: "customer",
+        sender_name: params.senderName?.trim().slice(0, 100) || "Khách web",
+        message: question,
+      })
+      .then(() => undefined, () => undefined);
   }
 
   await notifySupportQuestion({
     question,
-    contact: params.contact?.trim().slice(0, 200) || null,
+    contact: `Phiên Chatbot: ${sessionId.slice(0, 12)} (trả lời ngay trên /admin)`,
   });
 
   return { ok: true };
+}
+
+export async function sendOrderChatMessageAction(params: {
+  token: string;
+  message: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const message = params.message.trim();
+  if (!message || message.length > 2000) {
+    return { ok: false, error: "Tin nhắn không hợp lệ." };
+  }
+  if (!z.string().uuid().safeParse(params.token).success) {
+    return { ok: false, error: "Link đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("post_order_chat_by_token", {
+    p_token: params.token,
+    p_message: message,
+  });
+
+  const res = data as
+    | { ok?: boolean; error?: string; payment_code?: string; customer_name?: string }
+    | null;
+
+  if (error || !res?.ok) {
+    return { ok: false, error: res?.error || "Không thể gửi tin nhắn lúc này." };
+  }
+
+  await notifySupportQuestion({
+    question: `[Đơn ${res.payment_code}] ${message}`,
+    contact: `${res.customer_name || "Khách"} — trả lời trực tiếp trên /admin`,
+  });
+
+  return { ok: true };
+}
+
+export async function adminReplySupportAction(params: {
+  sessionId?: string | null;
+  orderId?: string | null;
+  message: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const cleanMsg = params.message.trim();
+  if (cleanMsg.length < 1 || cleanMsg.length > 2000) {
+    return { ok: false, message: "Vui lòng nhập nội dung trả lời." };
+  }
+  if (!params.sessionId && !params.orderId) {
+    return { ok: false, message: "Thiếu đích gửi tin nhắn." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền trả lời." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db.from("support_messages").insert({
+    session_id: params.orderId ? null : params.sessionId,
+    order_id: params.orderId || null,
+    sender: "admin",
+    sender_name: user.email?.split("@")[0] || "Admin",
+    message: cleanMsg,
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể gửi trả lời (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return { ok: true, message: "Đã gửi câu trả lời cho khách!" };
+}
+
+export async function quoteRequestAction(params: {
+  requestId: string;
+  priceVnd: number;
+  quoteNote?: string;
+}): Promise<{ ok: boolean; message: string; paymentCode?: string }> {
+  if (!z.string().uuid().safeParse(params.requestId).success) {
+    return { ok: false, message: "ID yêu cầu không hợp lệ." };
+  }
+  const cleanPrice = Math.round(Number(params.priceVnd));
+  if (!Number.isFinite(cleanPrice) || cleanPrice < 1000 || cleanPrice > 100_000_000) {
+    return { ok: false, message: "Vui lòng nhập giá báo hợp lệ (từ 1.000đ)." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền báo giá." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const paymentCode = generatePaymentCode();
+
+  const { error } = await db
+    .from("requests")
+    .update({
+      status: "quoted",
+      quoted_price_vnd: cleanPrice,
+      quote_note: params.quoteNote?.trim().slice(0, 1000) || null,
+      quoted_at: new Date().toISOString(),
+      quote_payment_code: paymentCode,
+    })
+    .eq("id", params.requestId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể lưu báo giá (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    paymentCode,
+    message: `Đã gửi báo giá ${new Intl.NumberFormat("vi-VN").format(cleanPrice)}đ (mã ${paymentCode}) cho khách!`,
+  };
 }

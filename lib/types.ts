@@ -91,6 +91,22 @@ export interface OrderItem {
   created_at: string;
 }
 
+export interface OrderAttachment {
+  name: string;
+  url: string;
+  size: number;
+}
+
+export interface SupportMessage {
+  id: string;
+  session_id?: string | null;
+  order_id?: string | null;
+  sender: "customer" | "admin";
+  sender_name: string | null;
+  message: string;
+  created_at: string;
+}
+
 export interface Order {
   id: string;
   payment_code: string;
@@ -108,6 +124,7 @@ export interface Order {
   delivery_note?: string | null;
   delivered_at?: string | null;
   warranty_until?: string | null;
+  attachment_urls?: OrderAttachment[];
   sepay_transaction_id: string | null;
   paid_at: string | null;
   created_at: string;
@@ -152,4 +169,9 @@ export interface CustomerRequest {
   status: string;
   created_at: string;
   service_name?: string;
+  attachment_urls?: OrderAttachment[];
+  quoted_price_vnd?: number | null;
+  quote_note?: string | null;
+  quoted_at?: string | null;
+  quote_payment_code?: string | null;
 }

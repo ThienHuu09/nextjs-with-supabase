@@ -56,7 +56,8 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/login") ||
     pathname.startsWith("/auth") ||
     pathname.startsWith("/api/sepay/webhook") ||
-    pathname.startsWith("/api/orders/");
+    pathname.startsWith("/api/orders/") ||
+    pathname.startsWith("/api/chat");
 
   if (!isPublicRoute && !user) {
     // no user, potentially respond by redirecting the user to the login page
