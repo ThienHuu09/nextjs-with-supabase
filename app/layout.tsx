@@ -3,6 +3,7 @@ import { Be_Vietnam_Pro, Bricolage_Grotesque } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { CartDrawer } from "@/components/site/CartDrawer";
 import { CartProvider } from "@/components/site/CartProvider";
+import { FloatingChatButton } from "@/components/site/FloatingChatButton";
 import "./globals.css";
 
 const defaultUrl = process.env.VERCEL_URL
@@ -49,6 +50,7 @@ export default function RootLayout({
           <CartProvider>
             {children}
             <CartDrawer />
+            <FloatingChatButton />
           </CartProvider>
         </ThemeProvider>
       </body>
