@@ -133,7 +133,7 @@ export function PublicOrderTimelineClient({
       }
     };
     refreshChat();
-    const chatTimer = window.setInterval(refreshChat, 10000);
+    const chatTimer = window.setInterval(refreshChat, 4000);
 
     return () => {
       cancelled = true;

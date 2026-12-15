@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -175,6 +175,39 @@ export function AdminDashboardClient({
   const [messages, setMessages] = useState<SupportMessage[]>(
     initialSupportMessages,
   );
+
+  // Keep local messages in sync with server refresh & auto-poll every 4s for live customer messages
+  useEffect(() => {
+    setMessages(initialSupportMessages);
+  }, [initialSupportMessages]);
+
+  useEffect(() => {
+    let active = true;
+    const poll = async () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+      try {
+        const res = await fetch("/api/chat?scope=admin", { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const json = (await res.json()) as { messages?: SupportMessage[] };
+        if (active && Array.isArray(json.messages)) {
+          setMessages(json.messages);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    const timer = window.setInterval(poll, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
   const [revenueResetAt, setRevenueResetAt] = useState<string | null>(
     initialStats.revenueResetAt,
   );

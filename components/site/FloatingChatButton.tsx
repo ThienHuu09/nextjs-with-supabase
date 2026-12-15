@@ -217,7 +217,7 @@ export function FloatingChatButton() {
     };
 
     loadReplies();
-    const interval = window.setInterval(loadReplies, 10000);
+    const interval = window.setInterval(loadReplies, 4000);
     return () => {
       cancelled = true;
       window.clearInterval(interval);
