@@ -733,6 +733,12 @@ export async function confirmOrderPaidAction(orderId: string): Promise<{
     })
     .then(() => undefined, () => undefined);
 
+  await db
+    .from("requests")
+    .update({ status: "in_progress" })
+    .eq("quote_payment_code", order.payment_code)
+    .then(() => undefined, () => undefined);
+
   await notifyOrderPaid({
     paymentCode: order.payment_code,
     customerName: order.customer_name,
@@ -1093,6 +1099,12 @@ export async function deliverOrderAction(params: {
     })
     .then(() => undefined, () => undefined);
 
+  await db
+    .from("requests")
+    .update({ status: "completed" })
+    .eq("quote_payment_code", order.payment_code)
+    .then(() => undefined, () => undefined);
+
   await notifyOrderDelivered({
     paymentCode: order.payment_code,
     customerName: order.customer_name,
@@ -1300,9 +1312,18 @@ export async function ensureQuoteOrderAction(requestId: string): Promise<{
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [maintenance, { data: { user } }] = await Promise.all([
+    getMaintenanceStatus(),
+    supabase.auth.getUser(),
+  ]);
+
+  if (maintenance.maintenanceMode && !isAdminEmail(user?.email)) {
+    return {
+      ok: false,
+      message:
+        "Website hiện đang tạm bảo trì để nâng cấp. Vui lòng quay lại sau nhé!",
+    };
+  }
 
   if (!user) {
     return { ok: false, message: "Vui lòng đăng nhập để thanh toán báo giá." };

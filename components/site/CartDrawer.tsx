@@ -90,6 +90,13 @@ export function CartDrawer() {
     });
   }, [isOpen]);
 
+  // Reset QR confirmation state whenever a different order's QR is opened
+  useEffect(() => {
+    setPaymentConfirmed(false);
+    setTransferNotified(false);
+    setErrorMessage(null);
+  }, [activePayment?.paymentCode]);
+
   // Poll SePay payment status every 3s while QR is open
   useEffect(() => {
     if (!activePayment || paymentConfirmed) return;

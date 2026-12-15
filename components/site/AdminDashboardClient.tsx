@@ -176,6 +176,22 @@ export function AdminDashboardClient({
     initialSupportMessages,
   );
 
+  // Keep local state in sync when Admin clicks "Làm mới" (router.refresh())
+  useEffect(() => {
+    setOrders(initialOrders);
+  }, [initialOrders]);
+
+  useEffect(() => {
+    setRequests(initialRequests);
+  }, [initialRequests]);
+
+  useEffect(() => {
+    setRevenueResetAt(initialStats.revenueResetAt);
+    setDeliveredCountOverride(initialStats.deliveredCountOverride);
+    setMaintenanceMode(initialStats.maintenanceMode);
+    setMaintenanceMsgDraft(initialStats.maintenanceMessage ?? "");
+  }, [initialStats]);
+
   // Keep local messages in sync with server refresh & auto-poll every 4s for live customer messages
   useEffect(() => {
     setMessages(initialSupportMessages);
