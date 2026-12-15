@@ -2,15 +2,28 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import {
+  AdminMaintenanceBanner,
+  MaintenanceScreen,
+} from "@/components/site/MaintenanceScreen";
 import { OrderHistoryClient } from "@/components/site/OrderHistoryClient";
+import { isAdminEmail } from "@/lib/admin-auth";
+import { getMaintenanceStatus } from "@/lib/maintenance";
 import { createClient } from "@/lib/supabase/server";
 import type { CustomerRequest, OrderItem, OrderWithItems } from "@/lib/types";
 
 async function OrderHistoryLoader() {
-  const supabase = await createClient();
+  const [maintenance, supabase] = await Promise.all([
+    getMaintenanceStatus(),
+    createClient(),
+  ]);
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  if (maintenance.maintenanceMode && !isAdminEmail(user?.email)) {
+    return <MaintenanceScreen message={maintenance.maintenanceMessage} />;
+  }
 
   if (!user) {
     redirect("/auth/login");
@@ -50,11 +63,14 @@ async function OrderHistoryLoader() {
   }));
 
   return (
-    <OrderHistoryClient
-      userEmail={user.email ?? ""}
-      orders={orders}
-      requests={requests}
-    />
+    <>
+      <OrderHistoryClient
+        userEmail={user.email ?? ""}
+        orders={orders}
+        requests={requests}
+      />
+      {maintenance.maintenanceMode && <AdminMaintenanceBanner />}
+    </>
   );
 }
 

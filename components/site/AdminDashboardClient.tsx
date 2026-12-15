@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  Wrench,
   Zap,
 } from "lucide-react";
 import {
@@ -39,6 +40,7 @@ import {
   quoteRequestAction,
   resetAdminRevenueAction,
   startOrderWorkAction,
+  toggleMaintenanceModeAction,
   updateDeliveredCountOverrideAction,
   updateRequestStatusAction,
 } from "@/app/actions";
@@ -159,6 +161,8 @@ export function AdminDashboardClient({
   initialStats: {
     revenueResetAt: string | null;
     deliveredCountOverride: number | null;
+    maintenanceMode: boolean;
+    maintenanceMessage: string | null;
   };
 }) {
   const router = useRouter();
@@ -173,6 +177,13 @@ export function AdminDashboardClient({
   const [deliveredCountOverride, setDeliveredCountOverride] = useState<
     number | null
   >(initialStats.deliveredCountOverride);
+  const [maintenanceMode, setMaintenanceMode] = useState<boolean>(
+    initialStats.maintenanceMode,
+  );
+  const [maintenanceMsgDraft, setMaintenanceMsgDraft] = useState<string>(
+    initialStats.maintenanceMessage ?? "",
+  );
+  const [togglingMaintenance, setTogglingMaintenance] = useState(false);
   const [editingDelivered, setEditingDelivered] = useState(false);
   const [deliveredDraft, setDeliveredDraft] = useState(
     initialStats.deliveredCountOverride !== null
@@ -250,6 +261,25 @@ export function AdminDashboardClient({
     }
     setRevenueResetAt(null);
     setConfirmModal(null);
+    setFeedback({ type: "success", text: res.message });
+    startRefresh(() => router.refresh());
+  };
+
+  const handleToggleMaintenance = async (nextEnabled: boolean) => {
+    setTogglingMaintenance(true);
+    setFeedback(null);
+    const res = await toggleMaintenanceModeAction({
+      enabled: nextEnabled,
+      message: maintenanceMsgDraft,
+    });
+    setTogglingMaintenance(false);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setMaintenanceMode(Boolean(res.maintenanceMode));
     setFeedback({ type: "success", text: res.message });
     startRefresh(() => router.refresh());
   };
@@ -652,6 +682,90 @@ export function AdminDashboardClient({
           />
           <span>Làm mới</span>
         </Button>
+      </div>
+
+      {/* Website Status / Maintenance Mode Control */}
+      <div
+        className={cn(
+          "mt-6 rounded-3xl border p-4 sm:p-5",
+          maintenanceMode
+            ? "border-amber-400/50 bg-amber-500/15"
+            : "border-[var(--brand-line)] bg-white/[0.03]",
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span
+              className={cn(
+                "grid h-10 w-10 shrink-0 place-items-center rounded-2xl border",
+                maintenanceMode
+                  ? "border-amber-400/50 bg-amber-500/20 text-amber-300"
+                  : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300",
+              )}
+            >
+              <Wrench className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-white">
+                <span>Trạng thái web:</span>
+                {maintenanceMode ? (
+                  <span className="rounded-full border border-amber-400/50 bg-amber-500/25 px-2.5 py-0.5 text-xs font-extrabold text-amber-200">
+                    Đang bảo trì web
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-0.5 text-xs font-extrabold text-emerald-200">
+                    Đang hoạt động bình thường
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-[var(--brand-mu)]">
+                {maintenanceMode
+                  ? "Khách truy cập đang thấy màn hình tạm ngưng để bảo trì. Chỉ 3 Admin vẫn xem được web bình thường."
+                  : "Bấm Bảo trì web khi nhóm đang cập nhật để tạm ngưng nhận đơn và báo khách quay lại sau."}
+              </p>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            disabled={togglingMaintenance}
+            onClick={() => void handleToggleMaintenance(!maintenanceMode)}
+            className={cn(
+              "min-h-[42px] gap-2 rounded-2xl px-4 text-xs font-extrabold sm:text-sm",
+              maintenanceMode
+                ? "bg-emerald-400 text-[#070A1A] hover:bg-emerald-300"
+                : "bg-amber-400 text-[#070A1A] hover:bg-amber-300",
+            )}
+          >
+            {togglingMaintenance ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Wrench className="h-4 w-4" />
+            )}
+            <span>{maintenanceMode ? "Mở lại web ngay" : "Bảo trì web"}</span>
+          </Button>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            type="text"
+            value={maintenanceMsgDraft}
+            onChange={(e) => setMaintenanceMsgDraft(e.target.value)}
+            placeholder="Lời nhắn hiện cho khách khi bảo trì (VD: Đang cập nhật gói mới, mở lại lúc 21h...)"
+            className="h-9 flex-1 rounded-xl border-[var(--brand-line)] bg-black/25 text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+          />
+          {maintenanceMode && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={togglingMaintenance}
+              onClick={() => void handleToggleMaintenance(true)}
+              className="h-9 shrink-0 rounded-xl border-amber-400/40 bg-amber-500/15 px-3 text-xs font-bold text-amber-100 hover:bg-amber-500/25"
+            >
+              Cập nhật lời nhắn
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Summary Cards */}

@@ -1386,3 +1386,52 @@ export async function deleteChatbotThreadAction(sessionId: string): Promise<{
 
   return { ok: true, message: "Đã xóa cuộc trò chuyện Chatbot ngoài lề." };
 }
+
+export async function toggleMaintenanceModeAction(params: {
+  enabled: boolean;
+  message?: string | null;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string | null;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền đổi trạng thái web." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const nowIso = new Date().toISOString();
+  const cleanMsg = params.message?.trim().slice(0, 500) || null;
+
+  const { error } = await db.from("studio_admin_stats").upsert(
+    {
+      id: 1,
+      maintenance_mode: Boolean(params.enabled),
+      maintenance_message: cleanMsg,
+      updated_at: nowIso,
+    },
+    { onConflict: "id" },
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật trạng thái bảo trì (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    maintenanceMode: Boolean(params.enabled),
+    maintenanceMessage: cleanMsg,
+    message: params.enabled
+      ? "Đã BẬT chế độ Bảo trì web — Khách truy cập sẽ thấy trang tạm ngưng dịch vụ!"
+      : "Đã TẮT chế độ bảo trì — Website đã hoạt động bình thường trở lại!",
+  };
+}

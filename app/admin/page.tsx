@@ -74,7 +74,9 @@ async function AdminLoader() {
         .limit(300),
       db
         .from("studio_admin_stats")
-        .select("revenue_reset_at, delivered_count_override")
+        .select(
+          "revenue_reset_at, delivered_count_override, maintenance_mode, maintenance_message",
+        )
         .eq("id", 1)
         .maybeSingle(),
     ]);
@@ -99,6 +101,8 @@ async function AdminLoader() {
     | {
         revenue_reset_at: string | null;
         delivered_count_override: number | null;
+        maintenance_mode: boolean | null;
+        maintenance_message: string | null;
       }
     | null;
 
@@ -111,6 +115,8 @@ async function AdminLoader() {
       initialStats={{
         revenueResetAt: statsRow?.revenue_reset_at ?? null,
         deliveredCountOverride: statsRow?.delivered_count_override ?? null,
+        maintenanceMode: Boolean(statsRow?.maintenance_mode),
+        maintenanceMessage: statsRow?.maintenance_message ?? null,
       }}
     />
   );
