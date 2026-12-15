@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { isAdminEmail } from "@/lib/admin-auth";
+import { getMaintenanceStatus } from "@/lib/maintenance";
 import {
   notifyCustomerTransferred,
   notifyNewQuoteRequest,
@@ -25,6 +26,17 @@ export interface SubmitRequestState {
       string
     >
   >;
+}
+
+function isAllowedAttachmentUrl(url: string): boolean {
+  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(
+    /\/+$/,
+    "",
+  );
+  if (!baseUrl) return false;
+  return url.startsWith(
+    `${baseUrl}/storage/v1/object/public/order-attachments/`,
+  );
 }
 
 const requestSchema = z.object({
@@ -124,9 +136,18 @@ export async function submitRequestAction(
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [maintenance, { data: { user } }] = await Promise.all([
+    getMaintenanceStatus(),
+    supabase.auth.getUser(),
+  ]);
+
+  if (maintenance.maintenanceMode && !isAdminEmail(user?.email)) {
+    return {
+      status: "error",
+      message:
+        "Website hiện đang tạm bảo trì để nâng cấp. Vui lòng quay lại sau nhé!",
+    };
+  }
 
   // Verify service exists & is active on the server
   const { data: service, error: serviceError } = await supabase
@@ -173,7 +194,7 @@ export async function submitRequestAction(
             a &&
             typeof a.name === "string" &&
             typeof a.url === "string" &&
-            /^https?:\/\//i.test(a.url),
+            isAllowedAttachmentUrl(a.url),
         )
         .map((a) => ({
           name: a.name.slice(0, 200),
@@ -251,7 +272,12 @@ const cartOrderItemSchema = z.object({
 
 const attachmentSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  url: z.string().url(),
+  url: z
+    .string()
+    .url()
+    .refine((u) => isAllowedAttachmentUrl(u), {
+      message: "Đường dẫn tệp đính kèm không hợp lệ.",
+    }),
   size: z.number().nonnegative().max(10 * 1024 * 1024),
 });
 
@@ -370,9 +396,18 @@ export async function createCartOrderAction(
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [maintenance, { data: { user } }] = await Promise.all([
+    getMaintenanceStatus(),
+    supabase.auth.getUser(),
+  ]);
+
+  if (maintenance.maintenanceMode && !isAdminEmail(user?.email)) {
+    return {
+      status: "error",
+      message:
+        "Website hiện đang tạm bảo trì để nâng cấp. Vui lòng quay lại sau nhé!",
+    };
+  }
 
   const serviceIds = Array.from(
     new Set(parsed.data.items.map((item) => item.serviceId)),
@@ -1360,7 +1395,7 @@ export async function ensureQuoteOrderAction(requestId: string): Promise<{
         : [],
       total_vnd: quotedPrice,
       payment_status: "pending",
-      fulfillment_status: "pending",
+      fulfillment_status: "waiting_payment",
     })
     .select("id, payment_code, public_token, total_vnd")
     .single();

@@ -8,6 +8,21 @@ import { hasEnvVars } from "@/lib/utils";
 
 const MAX_FILES = 5;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const ALLOWED_EXTENSIONS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "pdf",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "ppt",
+  "pptx",
+  "zip",
+]);
 const ACCEPTED_TYPES =
   ".png,.jpg,.jpeg,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip";
 
@@ -42,6 +57,13 @@ export function FileAttachmentPicker({
     }
 
     for (const file of selected) {
+      const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+      if (!ALLOWED_EXTENSIONS.has(ext)) {
+        setError(
+          `Định dạng tệp "${file.name}" không được hỗ trợ. Chỉ nhận ảnh, PDF, Word, Excel, PowerPoint, ZIP.`,
+        );
+        return;
+      }
       if (file.size > MAX_FILE_SIZE) {
         setError(`Tệp "${file.name}" vượt quá giới hạn 10MB.`);
         return;
