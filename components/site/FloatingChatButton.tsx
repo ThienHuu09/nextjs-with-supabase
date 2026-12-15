@@ -6,7 +6,6 @@ import {
   ExternalLink,
   Headphones,
   MessageCircle,
-  Phone,
   Send,
   X,
 } from "lucide-react";
@@ -64,6 +63,13 @@ const QUICK_FAQS: QuickFaq[] = [
 ];
 
 const TECH_CONTACTS = [
+  {
+    name: "Tư vấn Khánh (Instagram)",
+    sub: "@_za.khens · Tư vấn & báo giá",
+    href: "https://instagram.com/_za.khens",
+    badge: "IG",
+    color: "border-pink-400/35 bg-pink-500/20 text-pink-200",
+  },
   {
     name: "Kỹ thuật Hữu (Facebook)",
     sub: "Nhắn trực tiếp Facebook Hữu",
@@ -416,29 +422,8 @@ export function FloatingChatButton() {
               </form>
             </>
           ) : (
-            /* Contact Tech Tab */
+            /* Contact Tech & Advisory Tab */
             <div className="space-y-2.5 p-4">
-              <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-emerald-400/35 bg-emerald-500/20 text-emerald-300">
-                      <Phone className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <div className="text-xs font-bold text-white">
-                        Số điện thoại kỹ thuật
-                      </div>
-                      <a
-                        href="tel:0862345510"
-                        className="font-mono text-sm font-extrabold text-emerald-300 hover:underline"
-                      >
-                        0862 345 510
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
               {TECH_CONTACTS.map((c) => (
                 <a
                   key={c.name}
