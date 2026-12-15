@@ -2,7 +2,7 @@ import { Instagram } from "lucide-react";
 
 export function Footer() {
   return (
-    <footer className="border-t border-[var(--brand-line)] py-10 text-sm text-[var(--brand-mu)]">
+    <footer className="border-t border-[var(--brand-line)] pb-28 pt-10 text-sm text-[var(--brand-mu)] sm:pb-24">
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-center sm:flex-row sm:px-6 sm:text-left">
         <div>
           <span className="font-display font-bold text-white">
