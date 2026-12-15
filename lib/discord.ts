@@ -15,8 +15,32 @@ interface DiscordEmbed {
   footer?: { text: string };
 }
 
-async function sendDiscordEmbed(embed: DiscordEmbed): Promise<void> {
-  const webhookUrl = process.env.DISCORD_WEBHOOK_URL?.trim();
+type DiscordChannel = "payment" | "progress" | "quotes" | "support";
+
+const DEFAULT_SITE_URL = "https://3dslidestudio.vercel.app";
+
+function getSiteUrl(): string {
+  return (process.env.NEXT_PUBLIC_SITE_URL?.trim() || DEFAULT_SITE_URL).replace(
+    /\/+$/,
+    "",
+  );
+}
+
+function getWebhookUrl(channel: DiscordChannel): string | undefined {
+  const map: Record<DiscordChannel, string | undefined> = {
+    payment: process.env.DISCORD_WEBHOOK_PAYMENT?.trim(),
+    progress: process.env.DISCORD_WEBHOOK_PROGRESS?.trim(),
+    quotes: process.env.DISCORD_WEBHOOK_QUOTES?.trim(),
+    support: process.env.DISCORD_WEBHOOK_SUPPORT?.trim(),
+  };
+  return map[channel] || process.env.DISCORD_WEBHOOK_URL?.trim();
+}
+
+async function sendDiscordEmbed(
+  channel: DiscordChannel,
+  embed: DiscordEmbed,
+): Promise<void> {
+  const webhookUrl = getWebhookUrl(channel);
   if (!webhookUrl) return;
 
   try {
@@ -64,7 +88,7 @@ export async function notifyNewCartOrder(params: {
     fields.push({ name: "Ghi chú", value: params.details.slice(0, 1000) });
   }
 
-  await sendDiscordEmbed({
+  await sendDiscordEmbed("payment", {
     title: "🛒 Có đơn hàng giỏ hàng mới!",
     color: 0x7c6cff,
     fields,
@@ -96,9 +120,9 @@ export async function notifyOrderPaid(params: {
     fields.push({ name: "Liên hệ", value: params.contact, inline: true });
   }
 
-  await sendDiscordEmbed({
-    title: "✅ SePay đã xác nhận thanh toán!",
-    description: "Tiền đã vào tài khoản VPBank. Nhóm bắt đầu triển khai đơn cho khách nhé!",
+  await sendDiscordEmbed("progress", {
+    title: "✅ Đã xác nhận thanh toán — Sẵn sàng làm đơn!",
+    description: `Tiền đã vào tài khoản VPBank. Nhóm bắt đầu triển khai đơn cho khách nhé! ([Mở Admin](${getSiteUrl()}/admin))`,
     color: 0x10b981,
     fields,
   });
@@ -123,8 +147,12 @@ export async function notifyNewQuoteRequest(params: {
   if (params.deadline) {
     fields.push({ name: "Hạn chót", value: params.deadline, inline: true });
   }
+  fields.push({
+    name: "Báo giá trực tiếp trên web",
+    value: `[Mở trang Admin để nhập báo giá →](${getSiteUrl()}/admin)`,
+  });
 
-  await sendDiscordEmbed({
+  await sendDiscordEmbed("quotes", {
     title: "📩 Có yêu cầu báo giá mới!",
     color: 0xf59e0b,
     fields,
@@ -137,9 +165,7 @@ export async function notifyCustomerTransferred(params: {
   customerName?: string | null;
   contact?: string | null;
 }): Promise<void> {
-  const siteUrl =
-    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-    "https://nextjs-with-supabase-umber-zeta-69.vercel.app";
+  const siteUrl = getSiteUrl();
 
   const fields: DiscordField[] = [
     { name: "Mã đơn", value: `\`${params.paymentCode}\``, inline: true },
@@ -158,7 +184,7 @@ export async function notifyCustomerTransferred(params: {
     value: `[Mở trang Admin xác nhận đã nhận tiền →](${siteUrl}/admin)`,
   });
 
-  await sendDiscordEmbed({
+  await sendDiscordEmbed("payment", {
     title: "🔔 Khách báo ĐÃ CHUYỂN KHOẢN!",
     description:
       "Kiểm tra app VPBank thấy tiền vào rồi thì bấm vào link bên dưới để xác nhận 1 chạm — màn hình khách sẽ tự đổi sang Đã thanh toán ngay!",
@@ -182,7 +208,7 @@ export async function notifyOrderStarted(params: {
     fields.push({ name: "Người nhận làm", value: params.startedBy, inline: true });
   }
 
-  await sendDiscordEmbed({
+  await sendDiscordEmbed("progress", {
     title: "🛠️ Đã bắt đầu làm đơn!",
     description: "Timeline của khách đã tự động chuyển sang mốc Đang thực hiện.",
     color: 0x6366f1,
@@ -224,7 +250,7 @@ export async function notifyOrderDelivered(params: {
     });
   }
 
-  await sendDiscordEmbed({
+  await sendDiscordEmbed("progress", {
     title: "🎉 Đã hoàn thành và giao bài!",
     description:
       "Bảo hành chỉnh sửa miễn phí 24 giờ đã bắt đầu tính từ lúc này.",
@@ -241,11 +267,15 @@ export async function notifySupportQuestion(params: {
     { name: "Câu hỏi của khách", value: params.question.slice(0, 1000) },
   ];
   if (params.contact) {
-    fields.push({ name: "Liên hệ khách để lại", value: params.contact.slice(0, 200) });
+    fields.push({ name: "Thông tin / Nguồn", value: params.contact.slice(0, 200) });
   }
+  fields.push({
+    name: "Trả lời khách ngay",
+    value: `[Mở trang Admin để trả lời →](${getSiteUrl()}/admin)`,
+  });
 
-  await sendDiscordEmbed({
-    title: "💬 Khách hỏi ngoài kịch bản Chatbot — Cần Admin trả lời!",
+  await sendDiscordEmbed("support", {
+    title: "💬 Tin nhắn hỗ trợ mới — Cần Admin trả lời!",
     color: 0x38bdf8,
     fields,
   });

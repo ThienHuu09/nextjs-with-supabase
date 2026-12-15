@@ -4,7 +4,6 @@ import { z } from "zod";
 import { isAdminEmail } from "@/lib/admin-auth";
 import {
   notifyCustomerTransferred,
-  notifyNewCartOrder,
   notifyNewQuoteRequest,
   notifyOrderDelivered,
   notifyOrderPaid,
@@ -541,21 +540,8 @@ export async function createCartOrderAction(
     showinfo: true,
   });
 
-  await notifyNewCartOrder({
-    paymentCode,
-    customerName: parsed.data.customer_name,
-    contact: parsed.data.contact,
-    totalVnd,
-    itemsSummary: computedItems
-      .map(
-        (i) =>
-          `• ${i.service_name} × ${i.quantity}${i.addon_names.length ? ` (+${i.addon_names.join(", ")})` : ""}${i.is_rush ? " [Gấp]" : ""}`,
-      )
-      .join("\n"),
-    details: parsed.data.details || null,
-    deadline: parsed.data.deadline ?? null,
-  });
-
+  // Note: Unpaid orders are intentionally NOT sent to Discord to avoid spam;
+  // Discord #thanh-toan is notified only when the customer clicks "Tôi đã chuyển khoản".
   return {
     status: "success",
     paymentCode,
