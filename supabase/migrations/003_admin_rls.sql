@@ -10,7 +10,6 @@ STABLE
 AS $$
   SELECT lower(coalesce(auth.jwt() ->> 'email', '')) = ANY (ARRAY[
     'nhatcuongbui123@gmail.com',
-    'cuongbui2032009@gmail.com',
     'thienhuu2702@gmail.com',
     '10giakhanhtran9@gmail.com'
   ]);
