@@ -50,28 +50,34 @@ async function AdminLoader() {
 
   const db = hasAdminClientConfig() ? createAdminClient() : supabase;
 
-  const [ordersRes, requestsRes, servicesRes, messagesRes] = await Promise.all([
-    db
-      .from("cart_orders")
-      .select(
-        "id, payment_code, public_token, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, fulfillment_status, started_at, delivery_url, delivery_note, delivered_at, warranty_until, attachment_urls, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
-      )
-      .order("created_at", { ascending: false })
-      .limit(100),
-    db
-      .from("requests")
-      .select(
-        "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, attachment_urls, quoted_price_vnd, quote_note, quoted_at, quote_payment_code, created_at",
-      )
-      .order("created_at", { ascending: false })
-      .limit(100),
-    db.from("services").select("id, name"),
-    db
-      .from("support_messages")
-      .select("id, session_id, order_id, sender, sender_name, message, created_at")
-      .order("created_at", { ascending: true })
-      .limit(300),
-  ]);
+  const [ordersRes, requestsRes, servicesRes, messagesRes, statsRes] =
+    await Promise.all([
+      db
+        .from("cart_orders")
+        .select(
+          "id, payment_code, public_token, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, fulfillment_status, started_at, delivery_url, delivery_note, delivered_at, warranty_until, attachment_urls, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
+        )
+        .order("created_at", { ascending: false })
+        .limit(100),
+      db
+        .from("requests")
+        .select(
+          "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, attachment_urls, quoted_price_vnd, quote_note, quoted_at, quote_payment_code, created_at",
+        )
+        .order("created_at", { ascending: false })
+        .limit(100),
+      db.from("services").select("id, name"),
+      db
+        .from("support_messages")
+        .select("id, session_id, order_id, sender, sender_name, message, created_at")
+        .order("created_at", { ascending: true })
+        .limit(300),
+      db
+        .from("studio_admin_stats")
+        .select("revenue_reset_at, delivered_count_override")
+        .eq("id", 1)
+        .maybeSingle(),
+    ]);
 
   const serviceNameMap = new Map(
     (servicesRes.data ?? []).map((s) => [s.id as string, s.name as string]),
@@ -89,6 +95,12 @@ async function AdminLoader() {
   }));
 
   const supportMessages = (messagesRes.data ?? []) as SupportMessage[];
+  const statsRow = statsRes.data as
+    | {
+        revenue_reset_at: string | null;
+        delivered_count_override: number | null;
+      }
+    | null;
 
   return (
     <AdminDashboardClient
@@ -96,6 +108,10 @@ async function AdminLoader() {
       orders={orders}
       requests={requests}
       supportMessages={supportMessages}
+      initialStats={{
+        revenueResetAt: statsRow?.revenue_reset_at ?? null,
+        deliveredCountOverride: statsRow?.delivered_count_override ?? null,
+      }}
     />
   );
 }

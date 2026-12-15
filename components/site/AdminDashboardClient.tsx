@@ -17,8 +17,10 @@ import {
   MessageCircle,
   Package,
   Paperclip,
+  Pencil,
   Play,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldCheck,
   Tag,
@@ -29,11 +31,14 @@ import {
   adminReplySupportAction,
   cancelOrderAction,
   confirmOrderPaidAction,
+  deleteOrderAction,
   deleteRequestAction,
   deliverOrderAction,
   expireStaleOrdersAction,
   quoteRequestAction,
+  resetAdminRevenueAction,
   startOrderWorkAction,
+  updateDeliveredCountOverrideAction,
   updateRequestStatusAction,
 } from "@/app/actions";
 import { formatVnd } from "@/lib/format";
@@ -100,6 +105,8 @@ type ConfirmModalState =
   | { type: "paid"; order: OrderWithItems }
   | { type: "start"; order: OrderWithItems }
   | { type: "deliver"; order: OrderWithItems }
+  | { type: "delete_order"; order: OrderWithItems }
+  | { type: "reset_revenue" }
   | null;
 
 function formatFileSize(bytes: number): string {
@@ -142,11 +149,16 @@ export function AdminDashboardClient({
   orders: initialOrders,
   requests: initialRequests,
   supportMessages: initialSupportMessages,
+  initialStats,
 }: {
   adminEmail: string;
   orders: OrderWithItems[];
   requests: CustomerRequest[];
   supportMessages: SupportMessage[];
+  initialStats: {
+    revenueResetAt: string | null;
+    deliveredCountOverride: number | null;
+  };
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<OrderWithItems[]>(initialOrders);
@@ -154,6 +166,19 @@ export function AdminDashboardClient({
   const [messages, setMessages] = useState<SupportMessage[]>(
     initialSupportMessages,
   );
+  const [revenueResetAt, setRevenueResetAt] = useState<string | null>(
+    initialStats.revenueResetAt,
+  );
+  const [deliveredCountOverride, setDeliveredCountOverride] = useState<
+    number | null
+  >(initialStats.deliveredCountOverride);
+  const [editingDelivered, setEditingDelivered] = useState(false);
+  const [deliveredDraft, setDeliveredDraft] = useState(
+    initialStats.deliveredCountOverride !== null
+      ? String(initialStats.deliveredCountOverride)
+      : "",
+  );
+  const [savingStats, setSavingStats] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [busyReplyKey, setBusyReplyKey] = useState<string | null>(null);
   const [quotePrices, setQuotePrices] = useState<Record<string, string>>({});
@@ -186,9 +211,47 @@ export function AdminDashboardClient({
     (o) => getOrderStage(o) === "pending" && isOlderThan24h(o.created_at),
   ).length;
 
+  const resetTs = revenueResetAt ? new Date(revenueResetAt).getTime() : null;
   const totalRevenue = orders
-    .filter((o) => o.payment_status === "paid")
+    .filter((o) => {
+      if (o.payment_status !== "paid") return false;
+      if (resetTs === null || Number.isNaN(resetTs)) return true;
+      const orderTs = new Date(o.paid_at || o.created_at).getTime();
+      return !Number.isNaN(orderTs) && orderTs > resetTs;
+    })
     .reduce((sum, o) => sum + o.total_vnd, 0);
+
+  const displayedDeliveredCount = deliveredCountOverride ?? counts.delivered;
+
+  const handleSaveDeliveredOverride = async (nextVal: number | null) => {
+    setSavingStats(true);
+    setFeedback(null);
+    const res = await updateDeliveredCountOverrideAction(nextVal);
+    setSavingStats(false);
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+    setDeliveredCountOverride(res.deliveredCountOverride ?? null);
+    setEditingDelivered(false);
+    setFeedback({ type: "success", text: res.message });
+    startRefresh(() => router.refresh());
+  };
+
+  const handleClearRevenueReset = async () => {
+    setSavingStats(true);
+    setFeedback(null);
+    const res = await resetAdminRevenueAction({ clear: true });
+    setSavingStats(false);
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+    setRevenueResetAt(null);
+    setConfirmModal(null);
+    setFeedback({ type: "success", text: res.message });
+    startRefresh(() => router.refresh());
+  };
 
   const visibleOrders = orders.filter((o) =>
     filter === "all" ? true : getOrderStage(o) === filter,
@@ -208,9 +271,40 @@ export function AdminDashboardClient({
 
   const executeConfirmModal = async () => {
     if (!confirmModal) return;
+
+    if (confirmModal.type === "reset_revenue") {
+      setSavingStats(true);
+      setFeedback(null);
+      const res = await resetAdminRevenueAction();
+      setSavingStats(false);
+      setConfirmModal(null);
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.message });
+        return;
+      }
+      setRevenueResetAt(res.revenueResetAt ?? new Date().toISOString());
+      setFeedback({ type: "success", text: res.message });
+      startRefresh(() => router.refresh());
+      return;
+    }
+
     const { type, order } = confirmModal;
     setBusyId(order.id);
     setFeedback(null);
+
+    if (type === "delete_order") {
+      const res = await deleteOrderAction(order.id);
+      setBusyId(null);
+      setConfirmModal(null);
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.message });
+        return;
+      }
+      setFeedback({ type: "success", text: res.message });
+      setOrders((prev) => prev.filter((o) => o.id !== order.id));
+      startRefresh(() => router.refresh());
+      return;
+    }
 
     if (type === "paid") {
       const res = await confirmOrderPaidAction(order.id);
@@ -561,16 +655,96 @@ export function AdminDashboardClient({
           </div>
         </div>
         <div className="glass-surface rounded-2xl p-4">
-          <div className="text-xs text-[var(--brand-mu)]">Đã giao</div>
-          <div className="mt-1 font-display text-2xl font-extrabold text-emerald-300">
-            {counts.delivered}
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-xs text-[var(--brand-mu)]">Đã giao</span>
+            <button
+              type="button"
+              onClick={() => {
+                setDeliveredDraft(String(displayedDeliveredCount));
+                setEditingDelivered((v) => !v);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] font-bold text-emerald-200 hover:bg-white/10"
+              title="Chỉnh sửa số đơn đã giao tùy ý"
+            >
+              <Pencil className="h-2.5 w-2.5" />
+              <span>Sửa</span>
+            </button>
           </div>
+          {editingDelivered ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsed = Number(deliveredDraft.replace(/[^\d]/g, ""));
+                if (!Number.isFinite(parsed) || parsed < 0) return;
+                void handleSaveDeliveredOverride(parsed);
+              }}
+              className="mt-2 space-y-1.5"
+            >
+              <Input
+                type="number"
+                min={0}
+                value={deliveredDraft}
+                onChange={(e) => setDeliveredDraft(e.target.value)}
+                className="h-8 rounded-lg border-emerald-400/40 bg-white/[0.08] px-2 text-xs text-white"
+              />
+              <div className="flex items-center gap-1">
+                <Button
+                  type="submit"
+                  disabled={savingStats}
+                  className="h-7 flex-1 rounded-lg bg-emerald-400 px-2 text-[11px] font-extrabold text-[#070A1A] hover:bg-emerald-300"
+                >
+                  Lưu
+                </Button>
+                {deliveredCountOverride !== null && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={savingStats}
+                    onClick={() => void handleSaveDeliveredOverride(null)}
+                    className="h-7 rounded-lg border-white/15 bg-white/5 px-2 text-[10px] text-white hover:bg-white/10"
+                  >
+                    Tự động
+                  </Button>
+                )}
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="mt-1 font-display text-2xl font-extrabold text-emerald-300">
+                {displayedDeliveredCount}
+              </div>
+              {deliveredCountOverride !== null && (
+                <div className="mt-0.5 text-[10px] text-emerald-200/75">
+                  Tùy chỉnh (thực tế: {counts.delivered})
+                </div>
+              )}
+            </>
+          )}
         </div>
         <div className="glass-surface col-span-2 rounded-2xl p-4 sm:col-span-1">
-          <div className="text-xs text-[var(--brand-mu)]">Doanh thu đã thu</div>
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-xs text-[var(--brand-mu)]">
+              Doanh thu đã thu
+            </span>
+            <button
+              type="button"
+              disabled={savingStats}
+              onClick={() => setConfirmModal({ type: "reset_revenue" })}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-500/20"
+              title="Reset doanh thu đã thu về 0đ"
+            >
+              <RotateCcw className="h-2.5 w-2.5" />
+              <span>Reset</span>
+            </button>
+          </div>
           <div className="mt-1 font-display text-xl font-extrabold text-[var(--brand-a4)]">
             {formatVnd(totalRevenue)}
           </div>
+          {revenueResetAt && (
+            <div className="mt-0.5 text-[10px] text-[var(--brand-mu)]">
+              Từ {formatDateTimeVn(revenueResetAt)}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1000,17 +1174,48 @@ export function AdminDashboardClient({
                           </div>
                         )}
                       </div>
-                      {order.delivery_url && (
-                        <a
-                          href={order.delivery_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 font-bold text-[#070A1A] hover:bg-emerald-300"
+                      <div className="flex flex-wrap items-center gap-2">
+                        {order.delivery_url && (
+                          <a
+                            href={order.delivery_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 font-bold text-[#070A1A] hover:bg-emerald-300"
+                          >
+                            <span>Mở file đã giao</span>
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() =>
+                            setConfirmModal({ type: "delete_order", order })
+                          }
+                          className="h-9 rounded-xl border-red-400/35 bg-red-500/10 px-3 text-xs font-bold text-red-200 hover:bg-red-500/20"
                         >
-                          <span>Mở file đã giao</span>
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                      )}
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Xóa đơn</span>
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {stage === "closed" && (
+                    <div className="mt-4 flex justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() =>
+                          setConfirmModal({ type: "delete_order", order })
+                        }
+                        className="h-9 rounded-xl border-red-400/35 bg-red-500/10 px-3 text-xs font-bold text-red-200 hover:bg-red-500/20"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Xóa đơn</span>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -1345,6 +1550,49 @@ export function AdminDashboardClient({
             aria-modal="true"
             className="w-full max-w-md rounded-3xl border border-[var(--brand-line)] bg-[#0B0A24] p-6 text-white shadow-2xl"
           >
+            {confirmModal.type === "reset_revenue" && (
+              <>
+                <h3 className="font-display text-xl font-extrabold">
+                  Reset Doanh thu đã thu về 0đ?
+                </h3>
+                <p className="mt-2 text-sm text-[var(--brand-mu)]">
+                  Hệ thống sẽ tính doanh thu lại từ{" "}
+                  <strong className="text-white">0đ</strong> bắt đầu từ thời
+                  điểm hiện tại (không làm mất lịch sử đơn hàng).
+                </p>
+                {revenueResetAt && (
+                  <div className="mt-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={savingStats}
+                      onClick={() => void handleClearRevenueReset()}
+                      className="h-9 rounded-xl border-sky-400/35 bg-sky-500/10 px-3 text-xs font-bold text-sky-200 hover:bg-sky-500/20"
+                    >
+                      Khôi phục tổng doanh thu toàn thời gian
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {confirmModal.type === "delete_order" && (
+              <>
+                <h3 className="font-display text-xl font-extrabold">
+                  Xóa đơn {confirmModal.order.payment_code}?
+                </h3>
+                <p className="mt-2 text-sm text-[var(--brand-mu)]">
+                  Đơn hàng của{" "}
+                  <strong className="text-white">
+                    {confirmModal.order.customer_name}
+                  </strong>{" "}
+                  sẽ bị xóa khỏi danh sách. Nếu bạn muốn giữ hoặc chỉnh con số{" "}
+                  <strong className="text-emerald-300">Đã giao</strong> tùy ý,
+                  hãy bấm nút <strong>Sửa</strong> ngay trên thẻ Đã giao nhé.
+                </p>
+              </>
+            )}
+
             {confirmModal.type === "paid" && (
               <>
                 <h3 className="font-display text-xl font-extrabold">
@@ -1428,7 +1676,7 @@ export function AdminDashboardClient({
               <Button
                 type="button"
                 variant="outline"
-                disabled={Boolean(busyId)}
+                disabled={Boolean(busyId) || savingStats}
                 onClick={() => setConfirmModal(null)}
                 className="min-h-[44px] rounded-2xl border-[var(--brand-line)] bg-white/5 px-4 text-sm text-white hover:bg-white/10"
               >
@@ -1436,17 +1684,28 @@ export function AdminDashboardClient({
               </Button>
               <Button
                 type="button"
-                disabled={Boolean(busyId)}
+                disabled={Boolean(busyId) || savingStats}
                 onClick={executeConfirmModal}
-                className="min-h-[44px] rounded-2xl bg-[var(--brand-a4)] px-5 text-sm font-extrabold text-[var(--brand-ink)] hover:bg-white"
+                className={cn(
+                  "min-h-[44px] rounded-2xl px-5 text-sm font-extrabold",
+                  confirmModal.type === "delete_order"
+                    ? "bg-red-500 text-white hover:bg-red-400"
+                    : "bg-[var(--brand-a4)] text-[var(--brand-ink)] hover:bg-white",
+                )}
               >
-                {busyId ? (
+                {busyId || savingStats ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Đang lưu...</span>
                   </>
                 ) : (
-                  <span>Đồng ý</span>
+                  <span>
+                    {confirmModal.type === "delete_order"
+                      ? "Xóa vĩnh viễn"
+                      : confirmModal.type === "reset_revenue"
+                        ? "Reset về 0đ"
+                        : "Đồng ý"}
+                  </span>
                 )}
               </Button>
             </div>

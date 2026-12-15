@@ -1197,3 +1197,157 @@ export async function quoteRequestAction(params: {
     message: `Đã gửi báo giá ${new Intl.NumberFormat("vi-VN").format(cleanPrice)}đ (mã ${paymentCode}) cho khách!`,
   };
 }
+
+export async function resetAdminRevenueAction(options?: {
+  clear?: boolean;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  revenueResetAt?: string | null;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền thao tác doanh thu." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const nowIso = new Date().toISOString();
+  const nextResetAt = options?.clear ? null : nowIso;
+
+  const { error } = await db.from("studio_admin_stats").upsert(
+    {
+      id: 1,
+      revenue_reset_at: nextResetAt,
+      updated_at: nowIso,
+    },
+    { onConflict: "id" },
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật mốc doanh thu (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    revenueResetAt: nextResetAt,
+    message: options?.clear
+      ? "Đã khôi phục tính tổng doanh thu toàn thời gian!"
+      : "Đã reset Doanh thu đã thu về 0đ!",
+  };
+}
+
+export async function updateDeliveredCountOverrideAction(
+  count: number | null,
+): Promise<{
+  ok: boolean;
+  message: string;
+  deliveredCountOverride?: number | null;
+}> {
+  if (count !== null) {
+    const clean = Math.round(Number(count));
+    if (!Number.isFinite(clean) || clean < 0 || clean > 1_000_000) {
+      return { ok: false, message: "Số đơn đã giao không hợp lệ (từ 0 trở lên)." };
+    }
+    count = clean;
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền chỉnh sửa thống kê." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const nowIso = new Date().toISOString();
+
+  const { error } = await db.from("studio_admin_stats").upsert(
+    {
+      id: 1,
+      delivered_count_override: count,
+      updated_at: nowIso,
+    },
+    { onConflict: "id" },
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể lưu số đơn đã giao (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    deliveredCountOverride: count,
+    message:
+      count === null
+        ? "Đã chuyển số đơn đã giao về chế độ đếm tự động!"
+        : `Đã cập nhật số đơn đã giao thành ${count}!`,
+  };
+}
+
+export async function deleteOrderAction(orderId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!z.string().uuid().safeParse(orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền xóa đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: existing, error: findErr } = await db
+    .from("cart_orders")
+    .select("id, payment_code, payment_status, fulfillment_status")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (findErr || !existing) {
+    return { ok: false, message: "Không tìm thấy đơn hàng." };
+  }
+
+  const isDeletable =
+    existing.fulfillment_status === "delivered" ||
+    existing.payment_status === "cancelled" ||
+    existing.payment_status === "expired";
+
+  if (!isDeletable) {
+    return {
+      ok: false,
+      message: "Chỉ có thể xóa đơn Đã giao hoặc Đã hủy/Hết hạn.",
+    };
+  }
+
+  const { error } = await db.from("cart_orders").delete().eq("id", orderId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể xóa đơn hàng (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    message: `Đã xóa đơn ${existing.payment_code} khỏi danh sách.`,
+  };
+}
