@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  UserCheck,
   Wrench,
   Zap,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import {
   startOrderWorkAction,
   toggleMaintenanceModeAction,
   updateDeliveredCountOverrideAction,
+  updateOrderAssignmentAction,
   updateRequestStatusAction,
 } from "@/app/actions";
 import { formatVnd } from "@/lib/format";
@@ -80,6 +82,8 @@ function isOlderThan24h(iso: string): boolean {
   if (Number.isNaN(ts)) return false;
   return Date.now() - ts > TWENTY_FOUR_HOURS_MS;
 }
+
+const ASSIGNEE_OPTIONS = ["Hữu", "Cường", "Khánh", "Cả nhóm"] as const;
 
 type OrderStage =
   | "pending"
@@ -195,6 +199,16 @@ export function AdminDashboardClient({
   const [busyReplyKey, setBusyReplyKey] = useState<string | null>(null);
   const [quotePrices, setQuotePrices] = useState<Record<string, string>>({});
   const [quoteNotes, setQuoteNotes] = useState<Record<string, string>>({});
+  const [assigneeDrafts, setAssigneeDrafts] = useState<Record<string, string>>(
+    {},
+  );
+  const [internalNoteDrafts, setInternalNoteDrafts] = useState<
+    Record<string, string>
+  >({});
+  const [savingAssignId, setSavingAssignId] = useState<string | null>(null);
+  const [assigneeFilter, setAssigneeFilter] = useState<
+    "all" | "unassigned" | (typeof ASSIGNEE_OPTIONS)[number]
+  >("all");
   const [filter, setFilter] = useState<"all" | OrderStage>("pending");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
@@ -284,9 +298,59 @@ export function AdminDashboardClient({
     startRefresh(() => router.refresh());
   };
 
-  const visibleOrders = orders.filter((o) =>
+  const stageOrders = orders.filter((o) =>
     filter === "all" ? true : getOrderStage(o) === filter,
   );
+
+  const visibleOrders = stageOrders.filter((o) => {
+    if (assigneeFilter === "all") return true;
+    if (assigneeFilter === "unassigned") return !o.assigned_to;
+    return o.assigned_to === assigneeFilter;
+  });
+
+  const handleSaveAssignment = async (
+    order: OrderWithItems,
+    overrideAssignee?: string | null,
+  ) => {
+    const nextAssignee =
+      overrideAssignee !== undefined
+        ? overrideAssignee
+        : (assigneeDrafts[order.id] ?? order.assigned_to ?? "") || null;
+    const nextNote =
+      (internalNoteDrafts[order.id] ?? order.internal_note ?? "").trim() ||
+      null;
+
+    setSavingAssignId(order.id);
+    setFeedback(null);
+    const res = await updateOrderAssignmentAction({
+      orderId: order.id,
+      assignedTo: nextAssignee,
+      internalNote: nextNote,
+    });
+    setSavingAssignId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === order.id
+          ? {
+              ...o,
+              assigned_to: res.assignedTo ?? null,
+              internal_note: res.internalNote ?? null,
+            }
+          : o,
+      ),
+    );
+    setAssigneeDrafts((prev) => ({
+      ...prev,
+      [order.id]: res.assignedTo ?? "",
+    }));
+    setFeedback({ type: "success", text: res.message });
+  };
 
   const copyTrackingLink = async (order: OrderWithItems) => {
     if (!order.public_token) return;
@@ -957,6 +1021,41 @@ export function AdminDashboardClient({
           ))}
         </div>
 
+        {/* Assignee Filter Bar */}
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="mr-1 inline-flex items-center gap-1 font-semibold text-[var(--brand-mu)]">
+            <UserCheck className="h-3.5 w-3.5 text-[var(--brand-a4)]" />
+            Phụ trách:
+          </span>
+          {(
+            [
+              { id: "all", label: `Tất cả (${stageOrders.length})` },
+              {
+                id: "unassigned",
+                label: `Chưa phân công (${stageOrders.filter((o) => !o.assigned_to).length})`,
+              },
+              ...ASSIGNEE_OPTIONS.map((name) => ({
+                id: name,
+                label: `${name} (${stageOrders.filter((o) => o.assigned_to === name).length})`,
+              })),
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setAssigneeFilter(item.id)}
+              className={cn(
+                "rounded-full border px-3 py-1 text-[11px] font-bold transition-colors",
+                assigneeFilter === item.id
+                  ? "border-sky-400 bg-sky-400/20 text-sky-200"
+                  : "border-[var(--brand-line)] bg-white/[0.03] text-[var(--brand-mu)] hover:text-white",
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
         {visibleOrders.length === 0 ? (
           <div className="glass-surface rounded-3xl p-8 text-center text-sm text-[var(--brand-mu)]">
             Không có đơn hàng nào trong mục này.
@@ -1015,6 +1114,16 @@ export function AdminDashboardClient({
                         {isStale && (
                           <span className="rounded-full border border-red-400/40 bg-red-500/15 px-2.5 py-0.5 text-xs font-bold text-red-200">
                             Quá 24h chưa CK
+                          </span>
+                        )}
+                        {order.assigned_to ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-200">
+                            <UserCheck className="h-3 w-3" />
+                            Phụ trách: {order.assigned_to}
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--brand-mu)]">
+                            Chưa phân công
                           </span>
                         )}
                       </div>
@@ -1115,6 +1224,89 @@ export function AdminDashboardClient({
                   )}
 
                   <AttachmentChips files={order.attachment_urls} />
+
+                  {/* Internal Assignment & Notes (Admin-only) */}
+                  {(() => {
+                    const currentAssignee =
+                      assigneeDrafts[order.id] ?? order.assigned_to ?? "";
+                    const currentNote =
+                      internalNoteDrafts[order.id] ?? order.internal_note ?? "";
+                    const isSavingAssign = savingAssignId === order.id;
+
+                    return (
+                      <div className="mt-3.5 rounded-2xl border border-sky-400/25 bg-sky-500/[0.06] p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-200">
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Phân công &amp; Ghi chú nội bộ (chỉ 3 Admin thấy)
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {ASSIGNEE_OPTIONS.map((member) => {
+                              const active = currentAssignee === member;
+                              return (
+                                <button
+                                  key={member}
+                                  type="button"
+                                  disabled={isSavingAssign}
+                                  onClick={() => {
+                                    const nextVal = active ? "" : member;
+                                    setAssigneeDrafts((prev) => ({
+                                      ...prev,
+                                      [order.id]: nextVal,
+                                    }));
+                                    void handleSaveAssignment(
+                                      order,
+                                      nextVal || null,
+                                    );
+                                  }}
+                                  className={cn(
+                                    "rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors",
+                                    active
+                                      ? "border-sky-300 bg-sky-400 text-[#070A1A]"
+                                      : "border-white/15 bg-white/[0.05] text-white/85 hover:bg-white/15",
+                                  )}
+                                >
+                                  {member}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleSaveAssignment(order);
+                          }}
+                          className="mt-2.5 flex items-center gap-2"
+                        >
+                          <Input
+                            type="text"
+                            value={currentNote}
+                            onChange={(e) =>
+                              setInternalNoteDrafts((prev) => ({
+                                ...prev,
+                                [order.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Ghi chú nội bộ cho nhóm (VD: Hữu làm trang 1-5, Khánh vẽ icon, khách thích tone xanh...)"
+                            className="h-9 rounded-xl border-sky-400/25 bg-black/25 text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+                          />
+                          <Button
+                            type="submit"
+                            disabled={isSavingAssign}
+                            className="h-9 shrink-0 rounded-xl bg-sky-400 px-3.5 text-xs font-extrabold text-[#070A1A] hover:bg-sky-300"
+                          >
+                            {isSavingAssign ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <span>Lưu</span>
+                            )}
+                          </Button>
+                        </form>
+                      </div>
+                    );
+                  })()}
 
                   {/* Per-order 2-way chat */}
                   {(() => {

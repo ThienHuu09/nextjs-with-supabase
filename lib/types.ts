@@ -124,6 +124,8 @@ export interface Order {
   delivery_note?: string | null;
   delivered_at?: string | null;
   warranty_until?: string | null;
+  assigned_to?: string | null;
+  internal_note?: string | null;
   attachment_urls?: OrderAttachment[];
   sepay_transaction_id: string | null;
   paid_at: string | null;

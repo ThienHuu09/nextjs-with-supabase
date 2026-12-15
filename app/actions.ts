@@ -1435,3 +1435,61 @@ export async function toggleMaintenanceModeAction(params: {
       : "Đã TẮT chế độ bảo trì — Website đã hoạt động bình thường trở lại!",
   };
 }
+
+const ALLOWED_ASSIGNEES = new Set(["Hữu", "Cường", "Khánh", "Cả nhóm"]);
+
+export async function updateOrderAssignmentAction(params: {
+  orderId: string;
+  assignedTo: string | null;
+  internalNote: string | null;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  assignedTo?: string | null;
+  internalNote?: string | null;
+}> {
+  if (!z.string().uuid().safeParse(params.orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const rawAssignee = params.assignedTo?.trim() || null;
+  if (rawAssignee && !ALLOWED_ASSIGNEES.has(rawAssignee)) {
+    return { ok: false, message: "Người phụ trách không hợp lệ." };
+  }
+
+  const cleanNote = params.internalNote?.trim().slice(0, 2000) || null;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền cập nhật phân công." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db
+    .from("cart_orders")
+    .update({
+      assigned_to: rawAssignee,
+      internal_note: cleanNote,
+    })
+    .eq("id", params.orderId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể lưu phân công (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    assignedTo: rawAssignee,
+    internalNote: cleanNote,
+    message: rawAssignee
+      ? `Đã phân công đơn cho ${rawAssignee} & lưu ghi chú nội bộ!`
+      : "Đã lưu cập nhật phân công & ghi chú nội bộ!",
+  };
+}
