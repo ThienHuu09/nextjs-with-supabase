@@ -48,8 +48,11 @@ export async function updateSession(request: NextRequest) {
   const user = data?.claims;
 
   const pathname = request.nextUrl.pathname;
+  const isPublicOrderTokenPage =
+    pathname.startsWith("/don-hang/") && pathname.length > "/don-hang/".length;
   const isPublicRoute =
     pathname === "/" ||
+    isPublicOrderTokenPage ||
     pathname.startsWith("/login") ||
     pathname.startsWith("/auth") ||
     pathname.startsWith("/api/sepay/webhook") ||

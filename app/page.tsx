@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { FaqSection } from "@/components/site/FaqSection";
 import { Footer } from "@/components/site/Footer";
 import { HeroSection } from "@/components/site/HeroSection";
 import { HomeContent } from "@/components/site/HomeContent";
@@ -31,7 +30,6 @@ export default function Home() {
             <MembersSection members={PREVIEW_MEMBERS} />
             <SlideShowcaseSection />
             <ServicesAndRequestClient services={PREVIEW_SERVICES} />
-            <FaqSection />
           </>
         ) : (
           <Suspense fallback={<HomeSkeleton />}>

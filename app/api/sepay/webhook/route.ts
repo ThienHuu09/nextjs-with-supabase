@@ -132,6 +132,7 @@ export async function POST(request: NextRequest) {
     .from("cart_orders")
     .update({
       payment_status: "paid",
+      fulfillment_status: "paid_waiting",
       sepay_transaction_id: txId,
       paid_at: new Date().toISOString(),
     })
@@ -144,6 +145,15 @@ export async function POST(request: NextRequest) {
       { status: 500 },
     );
   }
+
+  await admin
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "paid",
+      message: `SePay tự động xác nhận (GD: ${txId})`,
+    })
+    .then(() => undefined, () => undefined);
 
   await notifyOrderPaid({
     paymentCode,

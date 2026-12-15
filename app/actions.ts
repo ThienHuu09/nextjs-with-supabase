@@ -8,6 +8,8 @@ import {
   notifyNewQuoteRequest,
   notifyOrderDelivered,
   notifyOrderPaid,
+  notifyOrderStarted,
+  notifySupportQuestion,
 } from "@/lib/discord";
 import { PREVIEW_SERVICES } from "@/lib/preview-data";
 import { buildSepayQrUrl, generatePaymentCode, getSepayConfig } from "@/lib/sepay";
@@ -258,6 +260,7 @@ export interface CreateCartOrderResult {
   status: "success" | "error";
   message?: string;
   paymentCode?: string;
+  publicToken?: string;
   totalVnd?: number;
   qrUrl?: string;
   bank?: string;
@@ -432,10 +435,12 @@ export async function createCartOrderAction(
   const dbClient = hasAdminClientConfig() ? createAdminClient() : supabase;
   const paymentCode = generatePaymentCode();
   const orderId = crypto.randomUUID();
+  const publicToken = crypto.randomUUID();
 
-  const { error: orderError } = await dbClient.from("cart_orders").insert({
+  let { error: orderError } = await dbClient.from("cart_orders").insert({
     id: orderId,
     payment_code: paymentCode,
+    public_token: publicToken,
     user_id: user?.id ?? null,
     customer_name: parsed.data.customer_name,
     contact: parsed.data.contact,
@@ -443,12 +448,29 @@ export async function createCartOrderAction(
     deadline: parsedDeadline,
     total_vnd: totalVnd,
     payment_status: "pending",
+    fulfillment_status: "waiting_payment",
   });
+
+  // Fallback if migration 007 hasn't added public_token yet
+  if (orderError && orderError.message?.includes("public_token")) {
+    const retry = await dbClient.from("cart_orders").insert({
+      id: orderId,
+      payment_code: paymentCode,
+      user_id: user?.id ?? null,
+      customer_name: parsed.data.customer_name,
+      contact: parsed.data.contact,
+      details: parsed.data.details || null,
+      deadline: parsedDeadline,
+      total_vnd: totalVnd,
+      payment_status: "pending",
+    });
+    orderError = retry.error;
+  }
 
   if (orderError) {
     return {
       status: "error",
-      message: `Không thể tạo đơn hàng lúc này (${orderError.code || "DB_ERROR"}). Vui lòng chạy file SQL 002_cart_orders_sepay.sql trên Supabase.`,
+      message: `Không thể tạo đơn hàng lúc này (${orderError.code || "DB_ERROR"}). Vui lòng chạy file SQL migration trên Supabase.`,
     };
   }
 
@@ -464,6 +486,19 @@ export async function createCartOrderAction(
       status: "error",
       message: "Đã tạo đơn nhưng chưa lưu được chi tiết gói. Vui lòng thử lại.",
     };
+  }
+
+  // Record "created" event when admin client is available
+  if (hasAdminClientConfig()) {
+    await dbClient
+      .from("cart_order_events")
+      .insert({
+        order_id: orderId,
+        type: "created",
+        message: "Khách tạo đơn hàng mới",
+        actor_id: user?.id ?? null,
+      })
+      .then(() => undefined, () => undefined);
   }
 
   const cfg = getSepayConfig();
@@ -491,6 +526,7 @@ export async function createCartOrderAction(
   return {
     status: "success",
     paymentCode,
+    publicToken,
     totalVnd,
     qrUrl,
     bank: cfg.bank,
@@ -594,22 +630,38 @@ export async function confirmOrderPaidAction(orderId: string): Promise<{
   }
 
   const txId = `manual-${user.email?.split("@")[0] || "admin"}-${Date.now()}`;
-  const { error: updateErr } = await db
+  const { data: updatedRows, error: updateErr } = await db
     .from("cart_orders")
     .update({
       payment_status: "paid",
-      fulfillment_status: "in_progress",
+      fulfillment_status: "paid_waiting",
       sepay_transaction_id: txId,
       paid_at: new Date().toISOString(),
     })
-    .eq("id", order.id);
+    .eq("id", order.id)
+    .eq("payment_status", "pending")
+    .select("id");
 
   if (updateErr) {
     return {
       ok: false,
-      message: `Không thể cập nhật trạng thái đơn (${updateErr.code || "DB_ERROR"}). Hãy đảm bảo đã chạy file SQL 003_admin_rls.sql trên Supabase.`,
+      message: `Không thể cập nhật trạng thái đơn (${updateErr.code || "DB_ERROR"}). Hãy đảm bảo đã chạy file SQL 007_order_progress_timeline.sql trên Supabase.`,
     };
   }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    return { ok: true, message: "Đơn hàng này đã được xác nhận trước đó." };
+  }
+
+  await db
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "paid",
+      message: "Admin xác nhận thủ công",
+      actor_id: user.id,
+    })
+    .then(() => undefined, () => undefined);
 
   await notifyOrderPaid({
     paymentCode: order.payment_code,
@@ -623,6 +675,87 @@ export async function confirmOrderPaidAction(orderId: string): Promise<{
   return {
     ok: true,
     message: `Đã xác nhận thanh toán cho đơn ${order.payment_code}!`,
+  };
+}
+
+export async function startOrderWorkAction(orderId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!z.string().uuid().safeParse(orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền thao tác đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: order, error: findErr } = await db
+    .from("cart_orders")
+    .select("id, payment_code, customer_name, payment_status, fulfillment_status")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (findErr || !order) {
+    return { ok: false, message: "Không tìm thấy đơn hàng." };
+  }
+
+  if (order.payment_status !== "paid" || order.fulfillment_status !== "paid_waiting") {
+    return {
+      ok: false,
+      message: "Chỉ có thể bắt đầu làm các đơn ở trạng thái Đã thanh toán (chờ làm).",
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: updatedRows, error: updateErr } = await db
+    .from("cart_orders")
+    .update({
+      fulfillment_status: "in_progress",
+      started_at: nowIso,
+    })
+    .eq("id", order.id)
+    .eq("payment_status", "paid")
+    .eq("fulfillment_status", "paid_waiting")
+    .select("id");
+
+  if (updateErr) {
+    return {
+      ok: false,
+      message: `Không thể chuyển trạng thái bắt đầu làm (${updateErr.code || "DB_ERROR"}).`,
+    };
+  }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    return { ok: false, message: "Đơn này đã được bắt đầu làm trước đó." };
+  }
+
+  await db
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "started",
+      message: "Admin bắt đầu thực hiện đơn hàng",
+      actor_id: user.id,
+    })
+    .then(() => undefined, () => undefined);
+
+  await notifyOrderStarted({
+    paymentCode: order.payment_code,
+    customerName: order.customer_name,
+    startedBy: user.email,
+  });
+
+  return {
+    ok: true,
+    message: `Đã bắt đầu làm đơn ${order.payment_code}!`,
   };
 }
 
@@ -772,29 +905,34 @@ export async function deleteRequestAction(
 
 export async function deliverOrderAction(params: {
   orderId: string;
-  deliveryUrl: string;
+  deliveryUrl?: string;
+  deliveryNote?: string;
 }): Promise<{ ok: boolean; message: string }> {
   if (!z.string().uuid().safeParse(params.orderId).success) {
     return { ok: false, message: "ID đơn hàng không hợp lệ." };
   }
 
-  const trimmedUrl = params.deliveryUrl.trim();
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(trimmedUrl);
-  } catch {
-    return {
-      ok: false,
-      message:
-        "Vui lòng dán link thành phẩm hợp lệ bắt đầu bằng https:// (Canva, Google Drive, HTML, Onshape...).",
-    };
+  const trimmedUrl = (params.deliveryUrl ?? "").trim();
+  if (trimmedUrl.length > 0) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(trimmedUrl);
+    } catch {
+      return {
+        ok: false,
+        message:
+          "Link giao file không hợp lệ (cần bắt đầu bằng https:// hoặc bỏ trống).",
+      };
+    }
+    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+      return {
+        ok: false,
+        message: "Chỉ chấp nhận đường dẫn http:// hoặc https://.",
+      };
+    }
   }
-  if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-    return {
-      ok: false,
-      message: "Chỉ chấp nhận đường dẫn http:// hoặc https://.",
-    };
-  }
+
+  const trimmedNote = (params.deliveryNote ?? "").trim().slice(0, 1000) || null;
 
   const supabase = await createClient();
   const {
@@ -809,7 +947,7 @@ export async function deliverOrderAction(params: {
 
   const { data: order, error: findErr } = await db
     .from("cart_orders")
-    .select("id, payment_code, customer_name, contact")
+    .select("id, payment_code, customer_name, contact, fulfillment_status")
     .eq("id", params.orderId)
     .maybeSingle();
 
@@ -817,32 +955,81 @@ export async function deliverOrderAction(params: {
     return { ok: false, message: "Không tìm thấy đơn hàng." };
   }
 
-  const { error: updateErr } = await db
+  if (order.fulfillment_status !== "in_progress") {
+    return {
+      ok: false,
+      message: "Chỉ có thể xác nhận hoàn thành các đơn đang ở trạng thái Đang làm.",
+    };
+  }
+
+  const now = new Date();
+  const deliveredIso = now.toISOString();
+  const warrantyUntilIso = new Date(
+    now.getTime() + 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  const { data: updatedRows, error: updateErr } = await db
     .from("cart_orders")
     .update({
       fulfillment_status: "delivered",
-      delivery_url: trimmedUrl,
-      delivered_at: new Date().toISOString(),
+      delivery_url: trimmedUrl || null,
+      delivery_note: trimmedNote,
+      delivered_at: deliveredIso,
+      warranty_until: warrantyUntilIso,
     })
-    .eq("id", order.id);
+    .eq("id", order.id)
+    .eq("fulfillment_status", "in_progress")
+    .select("id");
 
   if (updateErr) {
     return {
       ok: false,
-      message: `Không thể lưu link giao bài (${updateErr.code || "DB_ERROR"}).`,
+      message: `Không thể lưu trạng thái hoàn thành (${updateErr.code || "DB_ERROR"}).`,
     };
   }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    return { ok: false, message: "Đơn này đã được giao trước đó." };
+  }
+
+  await db
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "delivered",
+      message: trimmedNote || "Admin xác nhận hoàn thành và giao bài",
+      actor_id: user.id,
+    })
+    .then(() => undefined, () => undefined);
 
   await notifyOrderDelivered({
     paymentCode: order.payment_code,
     customerName: order.customer_name,
     contact: order.contact,
-    deliveryUrl: trimmedUrl,
+    deliveryUrl: trimmedUrl || null,
+    deliveryNote: trimmedNote,
     deliveredBy: user.email,
   });
 
   return {
     ok: true,
-    message: `Đã giao bài cho đơn ${order.payment_code}! Khách có thể tải ngay trong mục Đơn hàng.`,
+    message: `Đã hoàn thành và giao bài cho đơn ${order.payment_code}! Bảo hành 24 giờ đã bắt đầu.`,
   };
+}
+
+export async function sendSupportQuestionAction(params: {
+  question: string;
+  contact?: string;
+}): Promise<{ ok: boolean }> {
+  const question = params.question.trim();
+  if (question.length < 2 || question.length > 1000) {
+    return { ok: false };
+  }
+
+  await notifySupportQuestion({
+    question,
+    contact: params.contact?.trim().slice(0, 200) || null,
+  });
+
+  return { ok: true };
 }

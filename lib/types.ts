@@ -72,6 +72,7 @@ export interface CartItem {
 export type PaymentStatus = "pending" | "paid" | "expired" | "cancelled";
 export type FulfillmentStatus =
   | "waiting_payment"
+  | "paid_waiting"
   | "in_progress"
   | "delivered"
   | "cancelled";
@@ -93,6 +94,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   payment_code: string;
+  public_token?: string | null;
   user_id: string | null;
   customer_name: string;
   contact: string;
@@ -101,11 +103,37 @@ export interface Order {
   total_vnd: number;
   payment_status: PaymentStatus;
   fulfillment_status?: FulfillmentStatus;
+  started_at?: string | null;
   delivery_url?: string | null;
+  delivery_note?: string | null;
   delivered_at?: string | null;
+  warranty_until?: string | null;
   sepay_transaction_id: string | null;
   paid_at: string | null;
   created_at: string;
+}
+
+export interface PublicOrderTimeline {
+  payment_code: string;
+  customer_name: string;
+  total_vnd: number;
+  payment_status: PaymentStatus;
+  fulfillment_status: FulfillmentStatus;
+  created_at: string;
+  paid_at: string | null;
+  started_at: string | null;
+  delivered_at: string | null;
+  warranty_until: string | null;
+  delivery_url: string | null;
+  delivery_note: string | null;
+  items: Array<{
+    id: string;
+    service_name: string;
+    addon_names: string[];
+    is_rush: boolean;
+    quantity: number;
+    line_total_vnd: number;
+  }>;
 }
 
 export interface OrderWithItems extends Order {

@@ -156,6 +156,7 @@ export function CartDrawer() {
       setTransferNotified(false);
       setActivePayment({
         paymentCode: result.paymentCode,
+        publicToken: result.publicToken,
         totalVnd: result.totalVnd ?? totalVnd,
         qrUrl: result.qrUrl,
         bank: result.bank ?? "VPBank",
@@ -314,10 +315,52 @@ export function CartDrawer() {
                       <div className="flex items-center justify-center gap-2 rounded-2xl border border-[var(--brand-a4)]/35 bg-[rgba(169,155,255,0.1)] px-4 py-3 text-xs font-semibold text-[var(--brand-a4)]">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         <span>
-                          Đang chờ chuyển khoản... Hệ thống tự động xác nhận sau
-                          vài giây.
+                          Đang chờ chuyển khoản... Màn hình tự động cập nhật ngay
+                          khi nhóm xác nhận.
                         </span>
                       </div>
+
+                      {activePayment.publicToken && (
+                        <div className="space-y-2.5 rounded-2xl border border-[var(--brand-a4)]/40 bg-[rgba(169,155,255,0.12)] p-3.5 text-xs">
+                          <p className="leading-relaxed text-white">
+                            Vui lòng <strong>lưu lại trang theo dõi</strong> và
+                            kiểm tra web thường xuyên để biết tiến độ đơn hàng.
+                            Chúng mình cập nhật trực tiếp tại đây, không nhắn
+                            tin từng bước.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopy(
+                                  "track",
+                                  `${window.location.origin}/don-hang/${activePayment.publicToken}`,
+                                )
+                              }
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--brand-a4)] px-3 py-1.5 font-bold text-[var(--brand-ink)] hover:bg-white"
+                            >
+                              {copiedField === "track" ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Đã sao chép link</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5" />
+                                  <span>Sao chép link theo dõi</span>
+                                </>
+                              )}
+                            </button>
+                            <Link
+                              href={`/don-hang/${activePayment.publicToken}`}
+                              onClick={closeCart}
+                              className="inline-flex min-h-[36px] items-center rounded-xl border border-[var(--brand-line)] bg-white/[0.06] px-3 py-1.5 font-semibold text-white hover:bg-white/10"
+                            >
+                              Mở trang tiến độ →
+                            </Link>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="mx-auto w-fit overflow-hidden rounded-3xl border border-white/15 bg-white p-3 shadow-xl">
                         {/* eslint-disable-next-line @next/next/no-img-element */}

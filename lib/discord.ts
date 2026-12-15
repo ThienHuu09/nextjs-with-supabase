@@ -167,11 +167,35 @@ export async function notifyCustomerTransferred(params: {
   });
 }
 
+export async function notifyOrderStarted(params: {
+  paymentCode: string;
+  customerName?: string | null;
+  startedBy?: string | null;
+}): Promise<void> {
+  const fields: DiscordField[] = [
+    { name: "Mã đơn", value: `\`${params.paymentCode}\``, inline: true },
+  ];
+  if (params.customerName) {
+    fields.push({ name: "Khách hàng", value: params.customerName, inline: true });
+  }
+  if (params.startedBy) {
+    fields.push({ name: "Người nhận làm", value: params.startedBy, inline: true });
+  }
+
+  await sendDiscordEmbed({
+    title: "🛠️ Đã bắt đầu làm đơn!",
+    description: "Timeline của khách đã tự động chuyển sang mốc Đang thực hiện.",
+    color: 0x6366f1,
+    fields,
+  });
+}
+
 export async function notifyOrderDelivered(params: {
   paymentCode: string;
   customerName?: string | null;
   contact?: string | null;
-  deliveryUrl: string;
+  deliveryUrl?: string | null;
+  deliveryNote?: string | null;
   deliveredBy?: string | null;
 }): Promise<void> {
   const fields: DiscordField[] = [
@@ -187,16 +211,42 @@ export async function notifyOrderDelivered(params: {
   if (params.deliveredBy) {
     fields.push({ name: "Người giao", value: params.deliveredBy, inline: true });
   }
-  fields.push({
-    name: "Link thành phẩm đã trả khách",
-    value: params.deliveryUrl,
-  });
+  if (params.deliveryUrl) {
+    fields.push({
+      name: "Link thành phẩm đã trả khách",
+      value: params.deliveryUrl,
+    });
+  }
+  if (params.deliveryNote) {
+    fields.push({
+      name: "Ghi chú gửi khách",
+      value: params.deliveryNote.slice(0, 500),
+    });
+  }
 
   await sendDiscordEmbed({
-    title: "🎉 Đã giao bài thành công!",
+    title: "🎉 Đã hoàn thành và giao bài!",
     description:
-      "Đơn hàng đã hoàn tất và hiển thị nút tải bài trong trang Đơn hàng của khách.",
+      "Bảo hành chỉnh sửa miễn phí 24 giờ đã bắt đầu tính từ lúc này.",
     color: 0xa855f7,
+    fields,
+  });
+}
+
+export async function notifySupportQuestion(params: {
+  question: string;
+  contact?: string | null;
+}): Promise<void> {
+  const fields: DiscordField[] = [
+    { name: "Câu hỏi của khách", value: params.question.slice(0, 1000) },
+  ];
+  if (params.contact) {
+    fields.push({ name: "Liên hệ khách để lại", value: params.contact.slice(0, 200) });
+  }
+
+  await sendDiscordEmbed({
+    title: "💬 Khách hỏi ngoài kịch bản Chatbot — Cần Admin trả lời!",
+    color: 0x38bdf8,
     fields,
   });
 }

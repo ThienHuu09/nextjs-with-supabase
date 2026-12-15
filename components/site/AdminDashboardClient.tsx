@@ -7,12 +7,15 @@ import {
   AlertCircle,
   ArrowLeft,
   Ban,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   FileText,
   Loader2,
   Package,
+  Play,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -25,21 +28,29 @@ import {
   deleteRequestAction,
   deliverOrderAction,
   expireStaleOrdersAction,
+  startOrderWorkAction,
   updateRequestStatusAction,
 } from "@/app/actions";
-import { Input } from "@/components/ui/input";
 import { formatVnd } from "@/lib/format";
 import type { CustomerRequest, OrderWithItems } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
-function formatDateTimeVi(iso: string): string {
+function formatDateTimeVn(iso: string | null | undefined): string {
+  if (!iso) return "—";
   try {
     return new Intl.DateTimeFormat("vi-VN", {
-      dateStyle: "short",
-      timeStyle: "short",
+      timeZone: "Asia/Ho_Chi_Minh",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
     }).format(new Date(iso));
   } catch {
     return iso;
@@ -51,6 +62,35 @@ function isOlderThan24h(iso: string): boolean {
   if (Number.isNaN(ts)) return false;
   return Date.now() - ts > TWENTY_FOUR_HOURS_MS;
 }
+
+type OrderStage =
+  | "pending"
+  | "paid_waiting"
+  | "in_progress"
+  | "delivered"
+  | "closed";
+
+function getOrderStage(order: OrderWithItems): OrderStage {
+  if (order.payment_status === "cancelled" || order.payment_status === "expired") {
+    return "closed";
+  }
+  if (order.payment_status === "pending") {
+    return "pending";
+  }
+  if (order.fulfillment_status === "delivered") {
+    return "delivered";
+  }
+  if (order.fulfillment_status === "in_progress") {
+    return "in_progress";
+  }
+  return "paid_waiting";
+}
+
+type ConfirmModalState =
+  | { type: "paid"; order: OrderWithItems }
+  | { type: "start"; order: OrderWithItems }
+  | { type: "deliver"; order: OrderWithItems }
+  | null;
 
 export function AdminDashboardClient({
   adminEmail,
@@ -64,97 +104,144 @@ export function AdminDashboardClient({
   const router = useRouter();
   const [orders, setOrders] = useState<OrderWithItems[]>(initialOrders);
   const [requests, setRequests] = useState<CustomerRequest[]>(initialRequests);
-  const [filter, setFilter] = useState<"all" | "pending" | "paid" | "closed">(
-    "pending",
-  );
+  const [filter, setFilter] = useState<"all" | OrderStage>("pending");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
-  const [deliveryInputs, setDeliveryInputs] = useState<Record<string, string>>(
-    () =>
-      Object.fromEntries(
-        initialOrders.map((o) => [o.id, o.delivery_url ?? ""]),
-      ),
-  );
   const [cleaningStale, setCleaningStale] = useState(false);
+  const [copiedTokenId, setCopiedTokenId] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmModalState>(null);
+  const [modalDeliveryUrl, setModalDeliveryUrl] = useState("");
+  const [modalDeliveryNote, setModalDeliveryNote] = useState("");
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
   const [isRefreshing, startRefresh] = useTransition();
 
-  const pendingOrders = orders.filter((o) => o.payment_status === "pending");
-  const stalePendingCount = pendingOrders.filter((o) =>
-    isOlderThan24h(o.created_at),
+  const counts = {
+    pending: orders.filter((o) => getOrderStage(o) === "pending").length,
+    paid_waiting: orders.filter((o) => getOrderStage(o) === "paid_waiting")
+      .length,
+    in_progress: orders.filter((o) => getOrderStage(o) === "in_progress")
+      .length,
+    delivered: orders.filter((o) => getOrderStage(o) === "delivered").length,
+    closed: orders.filter((o) => getOrderStage(o) === "closed").length,
+  };
+
+  const stalePendingCount = orders.filter(
+    (o) => getOrderStage(o) === "pending" && isOlderThan24h(o.created_at),
   ).length;
-  const paidCount = orders.filter((o) => o.payment_status === "paid").length;
-  const closedCount = orders.filter(
-    (o) => o.payment_status === "cancelled" || o.payment_status === "expired",
-  ).length;
+
   const totalRevenue = orders
     .filter((o) => o.payment_status === "paid")
     .reduce((sum, o) => sum + o.total_vnd, 0);
 
-  const visibleOrders = orders.filter((o) => {
-    if (filter === "all") return true;
-    if (filter === "closed") {
-      return o.payment_status === "cancelled" || o.payment_status === "expired";
+  const visibleOrders = orders.filter((o) =>
+    filter === "all" ? true : getOrderStage(o) === filter,
+  );
+
+  const copyTrackingLink = async (order: OrderWithItems) => {
+    if (!order.public_token) return;
+    const url = `${window.location.origin}/don-hang/${order.public_token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedTokenId(order.id);
+      window.setTimeout(() => setCopiedTokenId(null), 1800);
+    } catch {
+      // Ignore clipboard failure
     }
-    return o.payment_status === filter;
-  });
-
-  const handleConfirmPaid = async (orderId: string) => {
-    setBusyId(orderId);
-    setFeedback(null);
-    const res = await confirmOrderPaidAction(orderId);
-    setBusyId(null);
-
-    if (!res.ok) {
-      setFeedback({ type: "error", text: res.message });
-      return;
-    }
-
-    setFeedback({ type: "success", text: res.message });
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              payment_status: "paid",
-              fulfillment_status: "in_progress",
-              paid_at: new Date().toISOString(),
-            }
-          : o,
-      ),
-    );
-    startRefresh(() => router.refresh());
   };
 
-  const handleDeliverOrder = async (orderId: string) => {
-    const url = (deliveryInputs[orderId] ?? "").trim();
-    setBusyId(orderId);
+  const executeConfirmModal = async () => {
+    if (!confirmModal) return;
+    const { type, order } = confirmModal;
+    setBusyId(order.id);
     setFeedback(null);
-    const res = await deliverOrderAction({ orderId, deliveryUrl: url });
-    setBusyId(null);
 
-    if (!res.ok) {
-      setFeedback({ type: "error", text: res.message });
+    if (type === "paid") {
+      const res = await confirmOrderPaidAction(order.id);
+      setBusyId(null);
+      setConfirmModal(null);
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.message });
+        return;
+      }
+      setFeedback({ type: "success", text: res.message });
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                payment_status: "paid",
+                fulfillment_status: "paid_waiting",
+                paid_at: new Date().toISOString(),
+              }
+            : o,
+        ),
+      );
+      startRefresh(() => router.refresh());
       return;
     }
 
-    setFeedback({ type: "success", text: res.message });
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              fulfillment_status: "delivered",
-              delivery_url: url,
-              delivered_at: new Date().toISOString(),
-            }
-          : o,
-      ),
-    );
-    startRefresh(() => router.refresh());
+    if (type === "start") {
+      const res = await startOrderWorkAction(order.id);
+      setBusyId(null);
+      setConfirmModal(null);
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.message });
+        return;
+      }
+      setFeedback({ type: "success", text: res.message });
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                fulfillment_status: "in_progress",
+                started_at: new Date().toISOString(),
+              }
+            : o,
+        ),
+      );
+      startRefresh(() => router.refresh());
+      return;
+    }
+
+    if (type === "deliver") {
+      const res = await deliverOrderAction({
+        orderId: order.id,
+        deliveryUrl: modalDeliveryUrl,
+        deliveryNote: modalDeliveryNote,
+      });
+      setBusyId(null);
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.message });
+        return;
+      }
+      const now = new Date();
+      const warrantyUntil = new Date(
+        now.getTime() + 24 * 60 * 60 * 1000,
+      ).toISOString();
+      setConfirmModal(null);
+      setFeedback({ type: "success", text: res.message });
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                fulfillment_status: "delivered",
+                delivery_url: modalDeliveryUrl.trim() || null,
+                delivery_note: modalDeliveryNote.trim() || null,
+                delivered_at: now.toISOString(),
+                warranty_until: warrantyUntil,
+              }
+            : o,
+        ),
+      );
+      setModalDeliveryUrl("");
+      setModalDeliveryNote("");
+      startRefresh(() => router.refresh());
+    }
   };
 
   const handleCancelOrder = async (orderId: string) => {
@@ -171,7 +258,13 @@ export function AdminDashboardClient({
     setFeedback({ type: "success", text: res.message });
     setOrders((prev) =>
       prev.map((o) =>
-        o.id === orderId ? { ...o, payment_status: "cancelled" } : o,
+        o.id === orderId
+          ? {
+              ...o,
+              payment_status: "cancelled",
+              fulfillment_status: "cancelled",
+            }
+          : o,
       ),
     );
     startRefresh(() => router.refresh());
@@ -191,8 +284,8 @@ export function AdminDashboardClient({
     setFeedback({ type: "success", text: res.message });
     setOrders((prev) =>
       prev.map((o) =>
-        o.payment_status === "pending" && isOlderThan24h(o.created_at)
-          ? { ...o, payment_status: "expired" }
+        getOrderStage(o) === "pending" && isOlderThan24h(o.created_at)
+          ? { ...o, payment_status: "expired", fulfillment_status: "cancelled" }
           : o,
       ),
     );
@@ -256,8 +349,7 @@ export function AdminDashboardClient({
                 Quản trị đơn hàng (Admin)
               </h1>
               <p className="text-xs text-[var(--brand-mu)]">
-                Đăng nhập với quyền Admin:{" "}
-                <strong className="text-white">{adminEmail}</strong>
+                Admin: <strong className="text-white">{adminEmail}</strong>
               </p>
             </div>
           </div>
@@ -278,29 +370,35 @@ export function AdminDashboardClient({
       </div>
 
       {/* Summary Cards */}
-      <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-4">
         <div className="glass-surface rounded-2xl p-4">
-          <div className="text-xs text-[var(--brand-mu)]">Chờ duyệt tiền</div>
+          <div className="text-xs text-[var(--brand-mu)]">Chờ thanh toán</div>
           <div className="mt-1 font-display text-2xl font-extrabold text-amber-300">
-            {pendingOrders.length}
+            {counts.pending}
           </div>
         </div>
         <div className="glass-surface rounded-2xl p-4">
-          <div className="text-xs text-[var(--brand-mu)]">Đã thanh toán</div>
+          <div className="text-xs text-[var(--brand-mu)]">Đã trả (chờ làm)</div>
+          <div className="mt-1 font-display text-2xl font-extrabold text-sky-300">
+            {counts.paid_waiting}
+          </div>
+        </div>
+        <div className="glass-surface rounded-2xl p-4">
+          <div className="text-xs text-[var(--brand-mu)]">Đang làm</div>
+          <div className="mt-1 font-display text-2xl font-extrabold text-indigo-300">
+            {counts.in_progress}
+          </div>
+        </div>
+        <div className="glass-surface rounded-2xl p-4">
+          <div className="text-xs text-[var(--brand-mu)]">Đã giao</div>
           <div className="mt-1 font-display text-2xl font-extrabold text-emerald-300">
-            {paidCount}
+            {counts.delivered}
           </div>
         </div>
-        <div className="glass-surface rounded-2xl p-4">
+        <div className="glass-surface col-span-2 rounded-2xl p-4 sm:col-span-1">
           <div className="text-xs text-[var(--brand-mu)]">Doanh thu đã thu</div>
-          <div className="mt-1 font-display text-xl font-extrabold text-[var(--brand-a4)] sm:text-2xl">
+          <div className="mt-1 font-display text-xl font-extrabold text-[var(--brand-a4)]">
             {formatVnd(totalRevenue)}
-          </div>
-        </div>
-        <div className="glass-surface rounded-2xl p-4">
-          <div className="text-xs text-[var(--brand-mu)]">Yêu cầu báo giá</div>
-          <div className="mt-1 font-display text-2xl font-extrabold text-white">
-            {requests.length}
           </div>
         </div>
       </div>
@@ -328,52 +426,56 @@ export function AdminDashboardClient({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-lg font-bold text-white">
             <Package className="h-5 w-5 text-[var(--brand-a4)]" />
-            <h2>Đơn hàng giỏ hàng ({orders.length})</h2>
+            <h2>Đơn hàng ({orders.length})</h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {stalePendingCount > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={cleaningStale}
-                onClick={handleExpireStale}
-                className="min-h-[38px] gap-1.5 rounded-full border-red-400/40 bg-red-500/10 px-3.5 text-xs font-bold text-red-200 hover:bg-red-500/20"
-              >
-                {cleaningStale ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-                <span>Dọn đơn quá 24h ({stalePendingCount})</span>
-              </Button>
-            )}
+          {stalePendingCount > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={cleaningStale}
+              onClick={handleExpireStale}
+              className="min-h-[38px] gap-1.5 rounded-full border-red-400/40 bg-red-500/10 px-3.5 text-xs font-bold text-red-200 hover:bg-red-500/20"
+            >
+              {cleaningStale ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              <span>Dọn đơn quá 24h ({stalePendingCount})</span>
+            </Button>
+          )}
+        </div>
 
-            <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--brand-line)] bg-white/[0.04] p-1">
-              {(
-                [
-                  { id: "pending", label: `Chờ duyệt (${pendingOrders.length})` },
-                  { id: "paid", label: `Đã thanh toán (${paidCount})` },
-                  { id: "closed", label: `Đã hủy/Hết hạn (${closedCount})` },
-                  { id: "all", label: `Tất cả (${orders.length})` },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setFilter(tab.id)}
-                  className={cn(
-                    "rounded-full px-3 py-1.5 text-xs font-bold transition-colors",
-                    filter === tab.id
-                      ? "bg-[var(--brand-a4)] text-[var(--brand-ink)]"
-                      : "text-[var(--brand-mu)] hover:text-white",
-                  )}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
+        {/* Status Filter Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "pending", label: `Chờ thanh toán (${counts.pending})` },
+              {
+                id: "paid_waiting",
+                label: `Đã thanh toán - chờ làm (${counts.paid_waiting})`,
+              },
+              { id: "in_progress", label: `Đang làm (${counts.in_progress})` },
+              { id: "delivered", label: `Đã giao (${counts.delivered})` },
+              { id: "closed", label: `Đã hủy/Hết hạn (${counts.closed})` },
+              { id: "all", label: `Tất cả (${orders.length})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={cn(
+                "min-h-[38px] rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors",
+                filter === tab.id
+                  ? "border-[var(--brand-a4)] bg-[var(--brand-a4)] text-[var(--brand-ink)]"
+                  : "border-[var(--brand-line)] bg-white/[0.04] text-[var(--brand-mu)] hover:text-white",
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {visibleOrders.length === 0 ? (
@@ -383,9 +485,9 @@ export function AdminDashboardClient({
         ) : (
           <div className="space-y-4">
             {visibleOrders.map((order) => {
-              const isPaid = order.payment_status === "paid";
-              const isPending = order.payment_status === "pending";
-              const isStale = isPending && isOlderThan24h(order.created_at);
+              const stage = getOrderStage(order);
+              const isStale =
+                stage === "pending" && isOlderThan24h(order.created_at);
               const isBusy = busyId === order.id;
 
               return (
@@ -399,64 +501,97 @@ export function AdminDashboardClient({
                         <span className="font-mono text-base font-extrabold text-[var(--brand-a4)]">
                           {order.payment_code}
                         </span>
-                        {isPaid ? (
-                          <>
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Đã thanh toán
-                            </span>
-                            {order.fulfillment_status === "delivered" ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-purple-400/40 bg-purple-500/15 px-2.5 py-0.5 text-xs font-bold text-purple-200">
-                                🎉 Đã giao bài
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-200">
-                                Đang làm bài
-                              </span>
-                            )}
-                          </>
-                        ) : isPending ? (
-                          <>
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-200">
-                              <Clock className="h-3.5 w-3.5" />
-                              Chờ thanh toán
-                            </span>
-                            {isStale && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-red-400/40 bg-red-500/15 px-2.5 py-0.5 text-xs font-bold text-red-200">
-                                Quá 24h chưa CK
-                              </span>
-                            )}
-                          </>
-                        ) : (
+                        {stage === "pending" && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-200">
+                            <Clock className="h-3.5 w-3.5" />
+                            Chờ thanh toán
+                          </span>
+                        )}
+                        {stage === "paid_waiting" && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-200">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Đã thanh toán (chờ làm)
+                          </span>
+                        )}
+                        {stage === "in_progress" && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-0.5 text-xs font-bold text-indigo-200">
+                            <Play className="h-3.5 w-3.5" />
+                            Đang làm
+                          </span>
+                        )}
+                        {stage === "delivered" && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Đã hoàn thành &amp; giao
+                          </span>
+                        )}
+                        {stage === "closed" && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-zinc-500/40 bg-zinc-500/15 px-2.5 py-0.5 text-xs font-bold text-zinc-300">
                             <Ban className="h-3.5 w-3.5" />
                             {order.payment_status === "expired"
-                              ? "Hết hạn (chưa CK)"
+                              ? "Hết hạn"
                               : "Đã hủy"}
                           </span>
                         )}
+                        {isStale && (
+                          <span className="rounded-full border border-red-400/40 bg-red-500/15 px-2.5 py-0.5 text-xs font-bold text-red-200">
+                            Quá 24h chưa CK
+                          </span>
+                        )}
                       </div>
+
                       <div className="mt-1.5 text-sm text-white">
                         <strong>{order.customer_name}</strong> ·{" "}
                         <span className="text-[var(--brand-a4)]">
                           {order.contact}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-xs text-[var(--brand-mu)]">
-                        Đặt lúc {formatDateTimeVi(order.created_at)}
-                        {order.paid_at
-                          ? ` • Duyệt lúc ${formatDateTimeVi(order.paid_at)}`
-                          : ""}
-                      </p>
+
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--brand-mu)]">
+                        <span>Tạo: {formatDateTimeVn(order.created_at)}</span>
+                        {order.paid_at && (
+                          <span>TT: {formatDateTimeVn(order.paid_at)}</span>
+                        )}
+                        {order.started_at && (
+                          <span>
+                            Bắt đầu: {formatDateTimeVn(order.started_at)}
+                          </span>
+                        )}
+                        {order.delivered_at && (
+                          <span>
+                            Giao: {formatDateTimeVn(order.delivered_at)}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="text-right">
+                    <div className="flex flex-col items-end gap-1.5">
                       <div className="font-display text-2xl font-extrabold text-white">
                         {formatVnd(order.total_vnd)}
                       </div>
+                      {order.public_token && (
+                        <button
+                          type="button"
+                          onClick={() => copyTrackingLink(order)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--brand-line)] bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-[var(--brand-a4)] hover:bg-white/10"
+                        >
+                          {copiedTokenId === order.id ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-300" />
+                              <span>Đã copy link khách</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              <span>Copy link timeline</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
 
+                  {/* Items */}
                   <div className="mt-3.5 space-y-2">
                     {order.order_items.map((item) => (
                       <div
@@ -486,98 +621,126 @@ export function AdminDashboardClient({
                     ))}
                   </div>
 
+                  {order.deadline && (
+                    <p className="mt-2.5 text-xs text-amber-200">
+                      Hạn chót khách mong muốn:{" "}
+                      <strong>{formatDateTimeVn(order.deadline)}</strong>
+                    </p>
+                  )}
+
                   {order.details && (
-                    <p className="mt-3 rounded-xl bg-white/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--brand-mu)]">
-                      <strong className="text-white">Ghi chú:</strong>{" "}
+                    <p className="mt-2.5 rounded-xl bg-white/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--brand-mu)]">
+                      <strong className="text-white">Mô tả yêu cầu:</strong>{" "}
                       {order.details}
                     </p>
                   )}
 
-                  {isPending && (
+                  {/* Strict step-by-step controls */}
+                  {stage === "pending" && (
                     <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5">
                       <Button
                         type="button"
                         variant="outline"
                         disabled={isBusy}
                         onClick={() => handleCancelOrder(order.id)}
-                        className="min-h-[44px] rounded-2xl border-red-400/35 bg-red-500/10 px-4 text-sm font-bold text-red-200 hover:bg-red-500/20 disabled:opacity-60"
+                        className="min-h-[44px] rounded-2xl border-red-400/35 bg-red-500/10 px-4 text-sm font-bold text-red-200 hover:bg-red-500/20"
                       >
-                        {isBusy ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Ban className="h-4 w-4" />
-                        )}
+                        <Ban className="h-4 w-4" />
                         <span>Hủy đơn</span>
                       </Button>
 
                       <Button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => handleConfirmPaid(order.id)}
-                        className="min-h-[44px] rounded-2xl bg-emerald-400 px-5 text-sm font-extrabold text-[#070A1A] hover:bg-emerald-300 disabled:opacity-60"
+                        onClick={() => setConfirmModal({ type: "paid", order })}
+                        className="min-h-[44px] rounded-2xl bg-emerald-400 px-5 text-sm font-extrabold text-[#070A1A] hover:bg-emerald-300"
                       >
-                        {isBusy ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            <span>Đang xử lý...</span>
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 className="h-4 w-4" />
-                            <span>Xác nhận đã nhận tiền</span>
-                          </>
-                        )}
+                        <CheckCircle2 className="h-4 w-4" />
+                        <span>Xác nhận đã nhận tiền thủ công</span>
                       </Button>
                     </div>
                   )}
 
-                  {isPaid && (
-                    <div className="mt-4 rounded-2xl border border-[var(--brand-line)] bg-white/[0.03] p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-white">
-                        <span>Trả đơn cho khách (Link Canva / Drive / HTML / Onshape)</span>
-                        {order.delivery_url && (
-                          <a
-                            href={order.delivery_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[var(--brand-a4)] underline underline-offset-4 hover:text-white"
-                          >
-                            <span>Mở link đã giao</span>
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
+                  {stage === "paid_waiting" && (
+                    <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-sky-400/35 bg-sky-500/10 p-4">
+                      <label
+                        htmlFor={`start-${order.id}`}
+                        className="flex cursor-pointer items-center gap-3 text-sm font-bold text-white"
+                      >
+                        <Checkbox
+                          id={`start-${order.id}`}
+                          checked={false}
+                          disabled={isBusy}
+                          onCheckedChange={() =>
+                            setConfirmModal({ type: "start", order })
+                          }
+                          className="h-5 w-5 border-sky-300 data-[state=checked]:bg-sky-400"
+                        />
+                        <span>Bắt đầu làm đơn {order.payment_code}</span>
+                      </label>
+                      <span className="text-xs text-sky-200">
+                        Tích để chuyển sang Đang làm
+                      </span>
+                    </div>
+                  )}
+
+                  {stage === "in_progress" && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-400/35 bg-indigo-500/10 p-4">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-indigo-200">
+                        <CheckCircle2 className="h-4 w-4 text-indigo-300" />
+                        <span>
+                          Đã bắt đầu làm lúc {formatDateTimeVn(order.started_at)}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setModalDeliveryUrl(order.delivery_url ?? "");
+                          setModalDeliveryNote(order.delivery_note ?? "");
+                          setConfirmModal({ type: "deliver", order });
+                        }}
+                        className="min-h-[46px] rounded-2xl bg-[var(--brand-a4)] px-5 text-sm font-extrabold text-[var(--brand-ink)] hover:bg-white"
+                      >
+                        <Send className="h-4 w-4" />
+                        <span>Xác nhận đã xong</span>
+                      </Button>
+                    </div>
+                  )}
+
+                  {stage === "delivered" && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-4 text-xs text-emerald-100">
+                      <div className="space-y-1">
+                        <div>
+                          Đã giao lúc{" "}
+                          <strong>{formatDateTimeVn(order.delivered_at)}</strong>
+                          {order.warranty_until && (
+                            <>
+                              {" "}
+                              • Bảo hành đến{" "}
+                              <strong>
+                                {formatDateTimeVn(order.warranty_until)}
+                              </strong>
+                            </>
+                          )}
+                        </div>
+                        {order.delivery_note && (
+                          <div className="text-emerald-100/85">
+                            Ghi chú: {order.delivery_note}
+                          </div>
                         )}
                       </div>
-                      <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
-                        <Input
-                          type="url"
-                          value={deliveryInputs[order.id] ?? ""}
-                          onChange={(e) =>
-                            setDeliveryInputs((prev) => ({
-                              ...prev,
-                              [order.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="https://drive.google.com/... hoặc link Canva / HTML / Onshape"
-                          className="h-11 flex-1 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-sm text-white placeholder:text-[var(--brand-mu)]/60"
-                        />
-                        <Button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleDeliverOrder(order.id)}
-                          className="min-h-[44px] shrink-0 rounded-xl bg-[var(--brand-a4)] px-4 text-sm font-extrabold text-[var(--brand-ink)] hover:bg-white disabled:opacity-60"
+                      {order.delivery_url && (
+                        <a
+                          href={order.delivery_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 font-bold text-[#070A1A] hover:bg-emerald-300"
                         >
-                          {isBusy ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <Send className="h-4 w-4" />
-                          )}
-                          <span>
-                            {order.delivery_url
-                              ? "Cập nhật link giao"
-                              : "Giao bài cho khách"}
-                          </span>
-                        </Button>
-                      </div>
+                          <span>Mở file đã giao</span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>
@@ -648,7 +811,7 @@ export function AdminDashboardClient({
                   </p>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brand-line)] pt-3">
                     <span className="text-[11px] text-[var(--brand-mu)]/80">
-                      Gửi lúc {formatDateTimeVi(req.created_at)}
+                      Gửi lúc {formatDateTimeVn(req.created_at)}
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
                       {req.status !== "contacted" &&
@@ -699,6 +862,128 @@ export function AdminDashboardClient({
           </div>
         )}
       </section>
+
+      {/* Confirmation Dialog */}
+      {confirmModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busyId) setConfirmModal(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-3xl border border-[var(--brand-line)] bg-[#0B0A24] p-6 text-white shadow-2xl"
+          >
+            {confirmModal.type === "paid" && (
+              <>
+                <h3 className="font-display text-xl font-extrabold">
+                  Xác nhận đã nhận tiền đơn {confirmModal.order.payment_code}?
+                </h3>
+                <p className="mt-2 text-sm text-[var(--brand-mu)]">
+                  Xác nhận đã nhận đủ{" "}
+                  <strong className="text-white">
+                    {formatVnd(confirmModal.order.total_vnd)}
+                  </strong>{" "}
+                  từ khách <strong>{confirmModal.order.customer_name}</strong>?
+                  Đơn sẽ chuyển sang trạng thái Đã thanh toán (chờ làm).
+                </p>
+              </>
+            )}
+
+            {confirmModal.type === "start" && (
+              <>
+                <h3 className="font-display text-xl font-extrabold">
+                  Bắt đầu làm đơn {confirmModal.order.payment_code}?
+                </h3>
+                <p className="mt-2 text-sm text-[var(--brand-mu)]">
+                  Sau khi xác nhận, đơn sẽ chuyển sang{" "}
+                  <strong className="text-white">Đang thực hiện</strong> (không
+                  thể bỏ tick) và trang timeline của khách sẽ tự động cập nhật.
+                </p>
+              </>
+            )}
+
+            {confirmModal.type === "deliver" && (
+              <div className="space-y-4">
+                <div>
+                  <h3 className="font-display text-xl font-extrabold">
+                    Xác nhận hoàn thành &amp; giao đơn{" "}
+                    {confirmModal.order.payment_code}?
+                  </h3>
+                  <p className="mt-1.5 text-sm text-[var(--brand-mu)]">
+                    Bảo hành chỉnh sửa 1 lần trong{" "}
+                    <strong className="text-white">24 giờ</strong> sẽ bắt đầu
+                    tính từ bây giờ.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="modal_delivery_url"
+                    className="text-xs font-semibold text-white"
+                  >
+                    Link giao file (không bắt buộc)
+                  </Label>
+                  <Input
+                    id="modal_delivery_url"
+                    type="url"
+                    value={modalDeliveryUrl}
+                    onChange={(e) => setModalDeliveryUrl(e.target.value)}
+                    placeholder="https://drive.google.com/... hoặc Canva / HTML / Onshape"
+                    className="h-11 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-sm text-white"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="modal_delivery_note"
+                    className="text-xs font-semibold text-white"
+                  >
+                    Ghi chú cho khách (không bắt buộc)
+                  </Label>
+                  <textarea
+                    id="modal_delivery_note"
+                    rows={3}
+                    value={modalDeliveryNote}
+                    onChange={(e) => setModalDeliveryNote(e.target.value)}
+                    placeholder="Ví dụ: Link Canva đã bật quyền chỉnh sửa, bạn cần sửa gì nhắn nhóm trong 24h nhé..."
+                    className="w-full rounded-xl border border-[var(--brand-line)] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder:text-[var(--brand-mu)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--brand-a4)]"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-wrap justify-end gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={Boolean(busyId)}
+                onClick={() => setConfirmModal(null)}
+                className="min-h-[44px] rounded-2xl border-[var(--brand-line)] bg-white/5 px-4 text-sm text-white hover:bg-white/10"
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={executeConfirmModal}
+                className="min-h-[44px] rounded-2xl bg-[var(--brand-a4)] px-5 text-sm font-extrabold text-[var(--brand-ink)] hover:bg-white"
+              >
+                {busyId ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Đang lưu...</span>
+                  </>
+                ) : (
+                  <span>Đồng ý</span>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

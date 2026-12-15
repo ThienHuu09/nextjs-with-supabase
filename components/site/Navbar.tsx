@@ -1,30 +1,36 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Menu, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NavbarAuthSlot } from "./NavbarAuthSlot";
 
 const NAV_ITEMS = [
-  { href: "#gioi-thieu", label: "Giới thiệu" },
-  { href: "#thanh-vien", label: "Thành viên" },
-  { href: "#san-pham-mau", label: "Sản phẩm mẫu" },
-  { href: "#dich-vu", label: "Dịch vụ & Giá" },
-  { href: "#gui-yeu-cau", label: "Gửi yêu cầu" },
+  { id: "gioi-thieu", href: "/#gioi-thieu", label: "Giới thiệu" },
+  { id: "thanh-vien", href: "/#thanh-vien", label: "Thành viên" },
+  { id: "san-pham-mau", href: "/#san-pham-mau", label: "Sản phẩm mẫu" },
+  { id: "dich-vu", href: "/#dich-vu", label: "Dịch vụ & Giá" },
+  { id: "gui-yeu-cau", href: "/#gui-yeu-cau", label: "Gửi yêu cầu" },
 ];
 
 export function Navbar() {
+  const [isHome, setIsHome] = useState(false);
   const [progress, setProgress] = useState(0);
   const [activeId, setActiveId] = useState("#gioi-thieu");
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    const ids = NAV_ITEMS.map((item) => item.href.slice(1));
+    const onHome = window.location.pathname === "/";
+    setIsHome(onHome);
+    const ids = NAV_ITEMS.map((item) => item.id);
 
     const onScroll = () => {
       const doc = document.documentElement;
       const max = doc.scrollHeight - doc.clientHeight;
       setProgress(max > 0 ? Math.min(100, (doc.scrollTop / max) * 100) : 0);
+
+      if (!onHome) return;
 
       // Dynamically query sections on scroll so Suspense-streamed sections are always tracked
       const triggerY = window.innerHeight * 0.35;
@@ -63,23 +69,23 @@ export function Navbar() {
             aria-label="Điều hướng chính"
             className="flex items-center justify-between gap-2 rounded-full border border-[var(--brand-line)] bg-[var(--brand-bar)] px-3 py-1.5 shadow-[0_12px_36px_-14px_rgba(7,6,26,0.85)] backdrop-blur-xl"
           >
-            <a
-              href="#gioi-thieu"
+            <Link
+              href={isHome ? "#gioi-thieu" : "/"}
               className="inline-flex min-h-[40px] items-center gap-2 rounded-full px-2.5 font-display text-sm font-extrabold tracking-tight text-[var(--brand-tx)] transition-colors hover:text-[var(--brand-a4)] sm:text-base"
             >
               <span className="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-[var(--brand-a1)] to-[var(--brand-a3)] text-white shadow-[0_0_16px_var(--brand-glow)]">
                 <Sparkles className="h-3.5 w-3.5" />
               </span>
               <span>3D&amp;Slide Studio</span>
-            </a>
+            </Link>
 
             <div className="hidden items-center gap-1 lg:flex">
               {NAV_ITEMS.map((item) => {
-                const isActive = activeId === item.href;
+                const isActive = isHome && activeId === `#${item.id}`;
                 return (
-                  <a
+                  <Link
                     key={item.href}
-                    href={item.href}
+                    href={isHome ? `#${item.id}` : item.href}
                     className={cn(
                       "inline-flex min-h-[40px] items-center rounded-full px-3.5 text-sm font-medium transition-all duration-200 whitespace-nowrap",
                       isActive
@@ -88,7 +94,7 @@ export function Navbar() {
                     )}
                   >
                     {item.label}
-                  </a>
+                  </Link>
                 );
               })}
             </div>
@@ -119,11 +125,11 @@ export function Navbar() {
               className="mt-2 flex flex-col gap-1.5 rounded-3xl border border-[var(--brand-line)] bg-[var(--brand-bar)] p-3 shadow-2xl backdrop-blur-xl lg:hidden"
             >
               {NAV_ITEMS.map((item) => {
-                const isActive = activeId === item.href;
+                const isActive = isHome && activeId === `#${item.id}`;
                 return (
-                  <a
+                  <Link
                     key={item.href}
-                    href={item.href}
+                    href={isHome ? `#${item.id}` : item.href}
                     onClick={() => setMobileOpen(false)}
                     className={cn(
                       "flex min-h-[46px] items-center justify-between rounded-2xl px-4 text-base font-medium transition-colors",
@@ -134,7 +140,7 @@ export function Navbar() {
                   >
                     <span>{item.label}</span>
                     <span className="text-xs opacity-60">→</span>
-                  </a>
+                  </Link>
                 );
               })}
 

@@ -7,7 +7,6 @@ import type {
   ServiceAddon,
   ServiceWithAddons,
 } from "@/lib/types";
-import { FaqSection } from "./FaqSection";
 import { MembersSection } from "./MembersSection";
 import { ServicesAndRequestClient } from "./ServicesAndRequestClient";
 import { SlideShowcaseSection } from "./SlideShowcaseSection";
@@ -64,7 +63,6 @@ export async function HomeContent() {
       <MembersSection members={members} />
       <SlideShowcaseSection />
       <ServicesAndRequestClient services={services} />
-      <FaqSection />
     </>
   );
 }

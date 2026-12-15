@@ -238,6 +238,20 @@ export function OrderHistoryClient({
                     </div>
                   )}
 
+                  {order.public_token && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--brand-line)] bg-white/[0.03] px-4 py-2.5 text-xs">
+                      <span className="text-[var(--brand-mu)]">
+                        Theo dõi timeline chi tiết &amp; thời hạn bảo hành 24h:
+                      </span>
+                      <Link
+                        href={`/don-hang/${order.public_token}`}
+                        className="font-bold text-[var(--brand-a4)] underline underline-offset-4 hover:text-white"
+                      >
+                        Xem trang tiến độ →
+                      </Link>
+                    </div>
+                  )}
+
                   {isPending && (
                     <div className="mt-4 flex justify-end">
                       <Button
