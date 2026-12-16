@@ -38,6 +38,7 @@ import {
   type ParsedMeshStats,
   type Print3dMaterialId,
 } from "@/lib/print-3d";
+import type { Catalog3dModel } from "@/lib/print-3d-catalog";
 import { createClient } from "@/lib/supabase/client";
 import type { OrderAttachment } from "@/lib/types";
 import { cn, hasEnvVars } from "@/lib/utils";
@@ -46,6 +47,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCart } from "./CartProvider";
 import { FileAttachmentPicker } from "./FileAttachmentPicker";
+import { Print3dModelLibrary } from "./Print3dModelLibrary";
 
 const ACCEPTED_3D_FORMATS = ".stl,.obj,.3mf,.amf,.step,.stp,.zip";
 const ALLOWED_3D_EXTS = new Set(["stl", "obj", "3mf", "amf", "step", "stp", "zip"]);
@@ -288,6 +290,34 @@ export function Print3dOrderClient({
     }
   };
 
+  const handleSelectCatalogModel = (catalogItem: Catalog3dModel) => {
+    setActiveService("print_3d");
+    setUploadError(null);
+    setSavedToast(null);
+    setMaterialId(catalogItem.recommendedMaterial);
+    setInfill(15);
+    setQuantity(1);
+    setUseManualWeight(true);
+    setManualWeightGrams(catalogItem.estimatedWeightGrams);
+    setModel({
+      fileName: `[${catalogItem.source.toUpperCase()}] ${catalogItem.title}`,
+      fileSize: 0,
+      fileUrl: null,
+      mesh: {
+        volumeCm3: Number(
+          (
+            catalogItem.estimatedWeightGrams /
+            PRINT_3D_MATERIAL_MAP[catalogItem.recommendedMaterial].density
+          ).toFixed(1),
+        ),
+        dimensionsMm: catalogItem.dimensionsMm,
+        triangleCount: 0,
+        exceedsBuildVolume: false,
+      },
+    });
+    window.scrollTo({ top: 120, behavior: "smooth" });
+  };
+
   const combinedDesignDetails = [
     designDetails.trim(),
     designRefLink.trim() ? `Link tệp tham khảo: ${designRefLink.trim()}` : "",
@@ -500,6 +530,16 @@ export function Print3dOrderClient({
                   {uploadError}
                 </div>
               )}
+
+              <p className="mt-4 text-xs text-[var(--brand-mu)]">
+                Chưa có file 3D?{" "}
+                <a
+                  href="#kho-mau-3d"
+                  className="font-bold text-[var(--brand-a4)] underline-offset-4 hover:underline"
+                >
+                  Khám phá kho mẫu Thingiverse &amp; MakerWorld bên dưới ↓
+                </a>
+              </p>
             </div>
 
             {/* Uploaded Model Summary + Print Config */}
@@ -1181,6 +1221,9 @@ export function Print3dOrderClient({
           </aside>
         </div>
       )}
+
+      {/* Kho mô hình 3D Thingiverse & MakerWorld kèm bộ lọc & tìm kiếm */}
+      <Print3dModelLibrary onSelectModelForPrint={handleSelectCatalogModel} />
     </div>
   );
 }
