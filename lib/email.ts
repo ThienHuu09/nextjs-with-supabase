@@ -1,8 +1,11 @@
+import nodemailer from "nodemailer";
 import { formatVnd } from "@/lib/format";
 
 const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL || "https://3dslidestudio.vercel.app"
 ).replace(/\/$/, "");
+
+const DEFAULT_GMAIL_USER = "3dslidestudio@gmail.com";
 
 const FROM_EMAIL =
   process.env.RESEND_FROM_EMAIL || "3D&Slide Studio <onboarding@resend.dev>";
@@ -61,13 +64,49 @@ function renderEmailShell(opts: {
 </html>`;
 }
 
-async function sendResendEmail(params: {
-  to: string | null;
+async function sendViaGmailSmtp(params: {
+  to: string;
+  subject: string;
+  html: string;
+}): Promise<boolean> {
+  const rawPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
+  if (!rawPass) return false;
+
+  const user = (process.env.GMAIL_USER || DEFAULT_GMAIL_USER).trim();
+  if (!user) return false;
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      auth: {
+        user,
+        pass: rawPass,
+      },
+    });
+
+    await transporter.sendMail({
+      from: `"3D&Slide Studio" <${user}>`,
+      replyTo: user,
+      to: params.to,
+      subject: params.subject,
+      html: params.html,
+    });
+    return true;
+  } catch (err) {
+    console.error("[email] Gmail SMTP send failed:", err);
+    return false;
+  }
+}
+
+async function sendViaResend(params: {
+  to: string;
   subject: string;
   html: string;
 }): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey || !params.to) return false;
+  if (!apiKey) return false;
 
   try {
     const res = await fetch("https://api.resend.com/emails", {
@@ -79,14 +118,39 @@ async function sendResendEmail(params: {
       body: JSON.stringify({
         from: FROM_EMAIL,
         to: [params.to],
+        reply_to: process.env.GMAIL_USER || DEFAULT_GMAIL_USER,
         subject: params.subject,
         html: params.html,
       }),
     });
     return res.ok;
-  } catch {
+  } catch (err) {
+    console.error("[email] Resend send failed:", err);
     return false;
   }
+}
+
+async function sendStudioEmail(params: {
+  to: string | null;
+  subject: string;
+  html: string;
+}): Promise<boolean> {
+  if (!params.to) return false;
+
+  if (process.env.GMAIL_APP_PASSWORD) {
+    const ok = await sendViaGmailSmtp({
+      to: params.to,
+      subject: params.subject,
+      html: params.html,
+    });
+    if (ok) return true;
+  }
+
+  return sendViaResend({
+    to: params.to,
+    subject: params.subject,
+    html: params.html,
+  });
 }
 
 export async function sendOrderPaidEmail(params: {
@@ -100,7 +164,7 @@ export async function sendOrderPaidEmail(params: {
     ? `${SITE_URL}/don-hang/${params.publicToken}`
     : `${SITE_URL}/don-hang`;
 
-  return sendResendEmail({
+  return sendStudioEmail({
     to: params.to,
     subject: `[3D&Slide Studio] Đã xác nhận thanh toán đơn ${params.paymentCode}`,
     html: renderEmailShell({
@@ -132,7 +196,7 @@ export async function sendOrderDeliveredEmail(params: {
     ? `<p style="padding:12px;border-radius:10px;background:rgba(255,255,255,0.06);"><strong>Ghi chú từ nhóm:</strong> ${escapeHtml(params.deliveryNote)}</p>`
     : "";
 
-  return sendResendEmail({
+  return sendStudioEmail({
     to: params.to,
     subject: `[3D&Slide Studio] Đơn ${params.paymentCode} đã hoàn thành & giao bài!`,
     html: renderEmailShell({
@@ -162,7 +226,7 @@ export async function sendQuoteReadyEmail(params: {
     ? `<p style="padding:12px;border-radius:10px;background:rgba(255,255,255,0.06);"><strong>Ghi chú báo giá:</strong> ${escapeHtml(params.quoteNote)}</p>`
     : "";
 
-  return sendResendEmail({
+  return sendStudioEmail({
     to: params.to,
     subject: `[3D&Slide Studio] Đã có báo giá cho yêu cầu ${params.serviceName}`,
     html: renderEmailShell({
