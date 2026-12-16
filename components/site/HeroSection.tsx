@@ -20,23 +20,33 @@ export function HeroSection() {
       onPointerMove={handlePointerMove}
       className="relative flex min-h-[92vh] items-center overflow-hidden pb-20 pt-28 sm:pt-32"
     >
-      {/* Aurora glowing blobs */}
+      {/* Soft aurora glow using pure radial gradients (zero heavy GPU blur filter) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-[20%] opacity-80 blur-[85px]"
+        className="pointer-events-none absolute inset-0 overflow-hidden opacity-85"
       >
-        <div className="aurora-blob absolute -left-[6%] -top-[6%] h-[46vw] w-[46vw] rounded-full bg-[#4A3BDB]" />
         <div
-          className="aurora-blob absolute right-[6%] top-[10%] h-[34vw] w-[34vw] rounded-full bg-[#8C7BFF] opacity-55"
-          style={{ animationDelay: "-6s" }}
+          className="aurora-blob absolute -left-[12%] -top-[16%] h-[58vw] w-[58vw] max-h-[680px] max-w-[680px] rounded-full will-change-transform"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(74,59,219,0.52) 0%, rgba(74,59,219,0) 70%)",
+          }}
         />
         <div
-          className="aurora-blob absolute -bottom-[18%] left-[28%] h-[38vw] w-[38vw] rounded-full bg-[#3B2FD0]"
-          style={{ animationDelay: "-11s" }}
+          className="aurora-blob absolute -right-[8%] top-[2%] h-[46vw] w-[46vw] max-h-[560px] max-w-[560px] rounded-full will-change-transform"
+          style={{
+            animationDelay: "-6s",
+            background:
+              "radial-gradient(circle, rgba(140,123,255,0.36) 0%, rgba(140,123,255,0) 70%)",
+          }}
         />
         <div
-          className="aurora-blob absolute bottom-[4%] right-[20%] h-[22vw] w-[22vw] rounded-full bg-[#B9AEFF] opacity-35"
-          style={{ animationDelay: "-3s" }}
+          className="aurora-blob absolute -bottom-[22%] left-[22%] h-[52vw] w-[52vw] max-h-[620px] max-w-[620px] rounded-full will-change-transform"
+          style={{
+            animationDelay: "-11s",
+            background:
+              "radial-gradient(circle, rgba(59,47,208,0.44) 0%, rgba(59,47,208,0) 70%)",
+          }}
         />
       </div>
 

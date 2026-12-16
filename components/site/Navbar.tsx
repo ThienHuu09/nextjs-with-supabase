@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Box,
@@ -35,7 +35,7 @@ const NAV_ITEMS = [
 export function Navbar() {
   const [currentPath, setCurrentPath] = useState("/");
   const [isHome, setIsHome] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const progressBarRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [activeId, setActiveId] = useState("#gioi-thieu");
   const [sideNavOpen, setSideNavOpen] = useState(false);
@@ -66,15 +66,21 @@ export function Navbar() {
       (item) => item.id,
     );
 
-    const onScroll = () => {
+    let rafTick = 0;
+
+    const updateScroll = () => {
+      rafTick = 0;
       const doc = document.documentElement;
       const max = doc.scrollHeight - doc.clientHeight;
-      setProgress(max > 0 ? Math.min(100, (doc.scrollTop / max) * 100) : 0);
-      setScrolled(doc.scrollTop > 20);
+      const ratio = max > 0 ? Math.min(1, Math.max(0, doc.scrollTop / max)) : 0;
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${ratio})`;
+      }
+      const nextScrolled = doc.scrollTop > 20;
+      setScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
 
       if (!onHome) return;
 
-      // Dynamically query sections on scroll so Suspense-streamed sections are always tracked
       const triggerY = window.innerHeight * 0.35;
       let current = `#${ids[0]}`;
       for (const id of ids) {
@@ -85,13 +91,19 @@ export function Navbar() {
           current = `#${id}`;
         }
       }
-      setActiveId(current);
+      setActiveId((prev) => (prev === current ? prev : current));
     };
 
-    onScroll();
+    const onScroll = () => {
+      if (rafTick) return;
+      rafTick = window.requestAnimationFrame(updateScroll);
+    };
+
+    updateScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
     return () => {
+      if (rafTick) window.cancelAnimationFrame(rafTick);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
@@ -99,11 +111,12 @@ export function Navbar() {
 
   return (
     <>
-      {/* Scroll progress indicator */}
+      {/* Scroll progress indicator (GPU-accelerated scaleX, zero React re-renders) */}
       <div
+        ref={progressBarRef}
         aria-hidden="true"
-        className="fixed left-0 top-0 z-50 h-[3px] bg-gradient-to-r from-[var(--brand-a1)] via-[var(--brand-a3)] to-[var(--brand-a4)] transition-[width] duration-75"
-        style={{ width: `${progress}%` }}
+        className="fixed left-0 top-0 z-50 h-[3px] w-full origin-left bg-gradient-to-r from-[var(--brand-a1)] via-[var(--brand-a3)] to-[var(--brand-a4)] will-change-transform"
+        style={{ transform: "scaleX(0)" }}
       />
 
       {/* UNIFIED CLEAN TOP HOMEBAR (PC & Mobile — never overflows) */}

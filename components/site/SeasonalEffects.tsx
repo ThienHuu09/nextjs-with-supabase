@@ -51,10 +51,14 @@ function drawFourPointStar(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rot);
-  ctx.globalAlpha = alpha;
+  // Fast soft glow halo without CPU-heavy ctx.shadowBlur
+  ctx.globalAlpha = alpha * 0.25;
   ctx.fillStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = r * 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalAlpha = alpha;
   ctx.beginPath();
   for (let i = 0; i < 8; i++) {
     const angle = (i * Math.PI) / 4;
@@ -151,9 +155,6 @@ function drawWavingVietnamFlag(
 
   // Golden 5-pointed star riding the cloth wave at center
   const starWaveY = waveAt(0.5);
-  ctx.save();
-  ctx.shadowColor = "rgba(255, 255, 0, 0.45)";
-  ctx.shadowBlur = 6;
   drawFivePointStar(
     ctx,
     flagW * 0.5,
@@ -161,7 +162,6 @@ function drawWavingVietnamFlag(
     flagH * 0.3,
     "#FFFF00",
   );
-  ctx.restore();
 
   ctx.restore();
 }
@@ -419,17 +419,17 @@ export function SeasonalEffects() {
 
     let W = window.innerWidth;
     let H = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap DPR to 1 for soft ambient weather particles (75% less pixel fill cost)
+    const dpr = 1;
 
-    const BUCKET = 6;
+    const BUCKET = 12;
     let snowBins = Math.ceil(W / BUCKET) + 2;
     let snowHeight = new Float32Array(snowBins);
-    const maxPile = isMobile ? 16 : 26;
+    const maxPile = isMobile ? 14 : 22;
 
     const resize = () => {
       W = window.innerWidth;
       H = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = W * dpr;
       canvas.height = H * dpr;
       const newBins = Math.ceil(W / BUCKET) + 2;
@@ -622,21 +622,21 @@ export function SeasonalEffects() {
 
     const primaryCount = isMobile
       ? id === "autumn" || id === "mid_autumn" || id === "halloween" || id === "vn_holiday"
-        ? 14
-        : 32
+        ? 8
+        : 16
       : id === "autumn" || id === "mid_autumn" || id === "halloween" || id === "vn_holiday"
-        ? 24
-        : 60;
+        ? 14
+        : 30;
 
     const starCount =
       id === "winter" || id === "christmas"
         ? isMobile
-          ? 14
-          : 26
+          ? 6
+          : 10
         : id === "tet" || id === "mid_autumn"
           ? isMobile
-            ? 8
-            : 14
+            ? 5
+            : 8
           : 0;
 
     const particles: Particle[] = [];
@@ -655,13 +655,17 @@ export function SeasonalEffects() {
 
     let rafId = 0;
     let tick = 0;
+    let lastFrameTime = 0;
+    const FRAME_INTERVAL_MS = 33; // Smooth 30fps cap (saves 50-75% GPU/CPU on 60/120Hz displays)
 
-    const render = () => {
+    const render = (now: number) => {
       rafId = requestAnimationFrame(render);
       if (document.hidden) return;
+      if (now - lastFrameTime < FRAME_INTERVAL_MS) return;
+      lastFrameTime = now;
 
       tick++;
-      const timeSec = tick * 0.016;
+      const timeSec = tick * 0.033;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
@@ -836,10 +840,13 @@ export function SeasonalEffects() {
             p.y = H + 10;
           }
           ctx.save();
-          ctx.globalAlpha = p.alpha * (0.4 + 0.6 * Math.sin(p.phase * 1.5));
+          const glowAlpha = p.alpha * (0.4 + 0.6 * Math.sin(p.phase * 1.5));
           ctx.fillStyle = p.color;
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 10;
+          ctx.globalAlpha = glowAlpha * 0.28;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = glowAlpha;
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
           ctx.fill();
@@ -933,7 +940,7 @@ export function SeasonalEffects() {
           <canvas
             ref={canvasRef}
             aria-hidden="true"
-            className="pointer-events-none fixed inset-0 z-30 h-full w-full"
+            className="pointer-events-none fixed inset-0 z-30 h-full w-full [contain:strict]"
           />
           <SeasonalDecorations themeId={theme.id} />
         </>
