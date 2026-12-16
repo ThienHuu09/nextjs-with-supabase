@@ -14,7 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { hasEnvVars } from "@/lib/utils";
 
 export const metadata: Metadata = {
-  title: "Dịch vụ In 3D & Thiết kế 3D | 3D&Slide Studio",
+  title: "Dịch vụ In 3D & Thiết kế 3D",
   description:
     "Đặt in 3D theo gram nhựa (PLA 1.200đ/g, PETG 1.000đ/g, ABS 1.800đ/g, TPU 2.300đ/g) và thiết kế file CAD 3D theo yêu cầu.",
 };
