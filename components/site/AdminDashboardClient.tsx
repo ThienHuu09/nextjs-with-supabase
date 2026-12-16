@@ -7,6 +7,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Ban,
+  BarChart3,
   Check,
   CheckCircle2,
   Clock,
@@ -24,6 +25,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Settings,
   ShieldCheck,
   Tag,
   Trash2,
@@ -195,6 +197,9 @@ export function AdminDashboardClient({
   };
 }) {
   const router = useRouter();
+  const [adminTab, setAdminTab] = useState<
+    "orders" | "inbox" | "analytics" | "system"
+  >("orders");
   const [orders, setOrders] = useState<OrderWithItems[]>(initialOrders);
   const [requests, setRequests] = useState<CustomerRequest[]>(initialRequests);
   const [messages, setMessages] = useState<SupportMessage[]>(
@@ -943,128 +948,47 @@ export function AdminDashboardClient({
         </Button>
       </div>
 
-      {/* Website Status / Maintenance Mode Control */}
-      <div
-        className={cn(
-          "mt-6 rounded-3xl border p-4 sm:p-5",
-          maintenanceMode
-            ? "border-amber-400/50 bg-amber-500/15"
-            : "border-[var(--brand-line)] bg-white/[0.03]",
-        )}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span
-              className={cn(
-                "grid h-10 w-10 shrink-0 place-items-center rounded-2xl border",
-                maintenanceMode
-                  ? "border-amber-400/50 bg-amber-500/20 text-amber-300"
-                  : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300",
-              )}
-            >
-              <Wrench className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-white">
-                <span>Trạng thái web:</span>
-                {maintenanceMode ? (
-                  <span className="rounded-full border border-amber-400/50 bg-amber-500/25 px-2.5 py-0.5 text-xs font-extrabold text-amber-200">
-                    Đang bảo trì web
-                  </span>
-                ) : (
-                  <span className="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-0.5 text-xs font-extrabold text-emerald-200">
-                    Đang hoạt động bình thường
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-xs text-[var(--brand-mu)]">
-                {maintenanceMode
-                  ? "Khách truy cập đang thấy màn hình tạm ngưng để bảo trì. Chỉ 3 Admin vẫn xem được web bình thường."
-                  : "Bấm Bảo trì web khi nhóm đang cập nhật để tạm ngưng nhận đơn và báo khách quay lại sau."}
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            disabled={togglingMaintenance}
-            onClick={() => void handleToggleMaintenance(!maintenanceMode)}
-            className={cn(
-              "min-h-[42px] gap-2 rounded-2xl px-4 text-xs font-extrabold sm:text-sm",
-              maintenanceMode
-                ? "bg-emerald-400 text-[#070A1A] hover:bg-emerald-300"
-                : "bg-amber-400 text-[#070A1A] hover:bg-amber-300",
-            )}
-          >
-            {togglingMaintenance ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Wrench className="h-4 w-4" />
-            )}
-            <span>{maintenanceMode ? "Mở lại web ngay" : "Bảo trì web"}</span>
-          </Button>
-        </div>
-
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Input
-            type="text"
-            value={maintenanceMsgDraft}
-            onChange={(e) => setMaintenanceMsgDraft(e.target.value)}
-            placeholder="Lời nhắn hiện cho khách khi bảo trì (VD: Đang cập nhật gói mới, mở lại lúc 21h...)"
-            className="h-9 flex-1 rounded-xl border-[var(--brand-line)] bg-black/25 text-xs text-white placeholder:text-[var(--brand-mu)]/60"
-          />
-          {maintenanceMode && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={togglingMaintenance}
-              onClick={() => void handleToggleMaintenance(true)}
-              className="h-9 shrink-0 rounded-xl border-amber-400/40 bg-amber-500/15 px-3 text-xs font-bold text-amber-100 hover:bg-amber-500/25"
-            >
-              Cập nhật lời nhắn
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Rush Orders Pause Toggle (Admin-only) */}
-      <AdminRushPauseCard
-        initialPaused={initialRushStatus.rushOrdersPaused}
-        initialMessage={initialRushStatus.rushPausedMessage}
-      />
-
-      {/* Monthly Revenue & Package Analytics Dashboard */}
-      <AdminAnalyticsPanel orders={orders} />
-
-      {/* Weather & Festival Theme Controller (Admin-only) */}
-      <AdminWeatherPanel initialTheme={initialWeatherTheme} />
-
-      {/* Vouchers Management (Admin-only) */}
-      <AdminVouchersPanel initialVouchers={initialVouchers} />
-
-      {/* 3D Showcase Models Manager (Admin-only) */}
-      <Admin3dModelsPanel initialModels={initialStudio3dModels} />
-
-      {/* Summary Cards */}
-      <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-4">
-        <div className="glass-surface rounded-2xl p-4">
+      {/* Compact Summary Cards (Always visible — click a card to jump directly to that stage) */}
+      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            setAdminTab("orders");
+            setFilter("pending");
+          }}
+          className="glass-surface rounded-2xl p-4 text-left transition-colors hover:border-amber-400/50"
+        >
           <div className="text-xs text-[var(--brand-mu)]">Chờ thanh toán</div>
           <div className="mt-1 font-display text-2xl font-extrabold text-amber-300">
             {counts.pending}
           </div>
-        </div>
-        <div className="glass-surface rounded-2xl p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAdminTab("orders");
+            setFilter("paid_waiting");
+          }}
+          className="glass-surface rounded-2xl p-4 text-left transition-colors hover:border-sky-400/50"
+        >
           <div className="text-xs text-[var(--brand-mu)]">Đã trả (chờ làm)</div>
           <div className="mt-1 font-display text-2xl font-extrabold text-sky-300">
             {counts.paid_waiting}
           </div>
-        </div>
-        <div className="glass-surface rounded-2xl p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAdminTab("orders");
+            setFilter("in_progress");
+          }}
+          className="glass-surface rounded-2xl p-4 text-left transition-colors hover:border-indigo-400/50"
+        >
           <div className="text-xs text-[var(--brand-mu)]">Đang làm</div>
           <div className="mt-1 font-display text-2xl font-extrabold text-indigo-300">
             {counts.in_progress}
           </div>
-        </div>
+        </button>
         <div className="glass-surface rounded-2xl p-4">
           <div className="flex items-center justify-between gap-1">
             <span className="text-xs text-[var(--brand-mu)]">Đã giao</span>
@@ -1159,10 +1083,87 @@ export function AdminDashboardClient({
         </div>
       </div>
 
+      {/* 4 Clean Workspace Navigation Tabs */}
+      {(() => {
+        const activeOrdersCount =
+          counts.pending + counts.paid_waiting + counts.in_progress;
+        const unansweredChats = chatbotThreads.filter((t) => t.needsReply).length;
+        const newQuotesCount = requests.filter((r) => r.status === "new").length;
+        const inboxAlertCount = unansweredChats + newQuotesCount;
+
+        const tabs = [
+          {
+            id: "orders" as const,
+            label: "Đơn hàng",
+            icon: Package,
+            badge: activeOrdersCount > 0 ? String(activeOrdersCount) : null,
+            badgeClass: "bg-sky-400/20 text-sky-200 border-sky-400/40",
+          },
+          {
+            id: "inbox" as const,
+            label: "Báo giá & Hộp thư",
+            icon: MessageCircle,
+            badge: inboxAlertCount > 0 ? String(inboxAlertCount) : null,
+            badgeClass: "bg-amber-400/25 text-amber-200 border-amber-400/50",
+          },
+          {
+            id: "analytics" as const,
+            label: "Doanh thu & Phân tích",
+            icon: BarChart3,
+            badge: null,
+            badgeClass: "",
+          },
+          {
+            id: "system" as const,
+            label: "Marketing & Hệ thống",
+            icon: Settings,
+            badge: maintenanceMode ? "Bảo trì" : null,
+            badgeClass: "bg-amber-500/25 text-amber-200 border-amber-400/50",
+          },
+        ];
+
+        return (
+          <div className="mt-6 grid grid-cols-2 gap-2 rounded-3xl border border-[var(--brand-line)] bg-white/[0.03] p-2 sm:grid-cols-4">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const isSelected = adminTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAdminTab(tab.id)}
+                  className={cn(
+                    "flex min-h-[46px] items-center justify-center gap-2 rounded-2xl px-3 py-2 text-xs font-extrabold transition-all sm:text-sm",
+                    isSelected
+                      ? "bg-[var(--brand-a4)] text-[var(--brand-ink)] shadow-[0_8px_24px_-8px_var(--brand-glow)]"
+                      : "text-[var(--brand-mu)] hover:bg-white/[0.06] hover:text-white",
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{tab.label}</span>
+                  {tab.badge && (
+                    <span
+                      className={cn(
+                        "rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold leading-none",
+                        isSelected
+                          ? "border-[#070A1A]/25 bg-[#070A1A]/15 text-[#070A1A]"
+                          : tab.badgeClass,
+                      )}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
+
       {feedback && (
         <div
           className={cn(
-            "mt-6 flex items-start gap-2.5 rounded-2xl border p-4 text-sm",
+            "mt-5 flex items-start gap-2.5 rounded-2xl border p-4 text-sm",
             feedback.type === "success"
               ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-100"
               : "border-red-400/40 bg-red-500/15 text-red-100",
@@ -1177,8 +1178,122 @@ export function AdminDashboardClient({
         </div>
       )}
 
-      {/* Orders section */}
-      <section className="mt-10 space-y-4">
+      {/* TAB 4: MARKETING & HỆ THỐNG (Bảo trì, Tạm ngưng đơn gấp, Voucher, Kho mẫu 3D, Thời tiết) */}
+      {adminTab === "system" && (
+        <div className="mt-6 space-y-6">
+          {/* Website Status / Maintenance Mode Control */}
+          <div
+            className={cn(
+              "rounded-3xl border p-4 sm:p-5",
+              maintenanceMode
+                ? "border-amber-400/50 bg-amber-500/15"
+                : "border-[var(--brand-line)] bg-white/[0.03]",
+            )}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span
+                  className={cn(
+                    "grid h-10 w-10 shrink-0 place-items-center rounded-2xl border",
+                    maintenanceMode
+                      ? "border-amber-400/50 bg-amber-500/20 text-amber-300"
+                      : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300",
+                  )}
+                >
+                  <Wrench className="h-5 w-5" />
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-white">
+                    <span>Trạng thái web:</span>
+                    {maintenanceMode ? (
+                      <span className="rounded-full border border-amber-400/50 bg-amber-500/25 px-2.5 py-0.5 text-xs font-extrabold text-amber-200">
+                        Đang bảo trì web
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-0.5 text-xs font-extrabold text-emerald-200">
+                        Đang hoạt động bình thường
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--brand-mu)]">
+                    {maintenanceMode
+                      ? "Khách truy cập đang thấy màn hình tạm ngưng để bảo trì. Chỉ 3 Admin vẫn xem được web bình thường."
+                      : "Bấm Bảo trì web khi nhóm đang cập nhật để tạm ngưng nhận đơn và báo khách quay lại sau."}
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                disabled={togglingMaintenance}
+                onClick={() => void handleToggleMaintenance(!maintenanceMode)}
+                className={cn(
+                  "min-h-[42px] gap-2 rounded-2xl px-4 text-xs font-extrabold sm:text-sm",
+                  maintenanceMode
+                    ? "bg-emerald-400 text-[#070A1A] hover:bg-emerald-300"
+                    : "bg-amber-400 text-[#070A1A] hover:bg-amber-300",
+                )}
+              >
+                {togglingMaintenance ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Wrench className="h-4 w-4" />
+                )}
+                <span>
+                  {maintenanceMode ? "Mở lại web ngay" : "Bảo trì web"}
+                </span>
+              </Button>
+            </div>
+
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Input
+                type="text"
+                value={maintenanceMsgDraft}
+                onChange={(e) => setMaintenanceMsgDraft(e.target.value)}
+                placeholder="Lời nhắn hiện cho khách khi bảo trì (VD: Đang cập nhật gói mới, mở lại lúc 21h...)"
+                className="h-9 flex-1 rounded-xl border-[var(--brand-line)] bg-black/25 text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+              />
+              {maintenanceMode && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={togglingMaintenance}
+                  onClick={() => void handleToggleMaintenance(true)}
+                  className="h-9 shrink-0 rounded-xl border-amber-400/40 bg-amber-500/15 px-3 text-xs font-bold text-amber-100 hover:bg-amber-500/25"
+                >
+                  Cập nhật lời nhắn
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Rush Orders Pause Toggle (Admin-only) */}
+          <AdminRushPauseCard
+            initialPaused={initialRushStatus.rushOrdersPaused}
+            initialMessage={initialRushStatus.rushPausedMessage}
+          />
+
+          {/* Vouchers Management (Admin-only) */}
+          <AdminVouchersPanel initialVouchers={initialVouchers} />
+
+          {/* 3D Showcase Models Manager (Admin-only) */}
+          <Admin3dModelsPanel initialModels={initialStudio3dModels} />
+
+          {/* Weather & Festival Theme Controller (Admin-only) */}
+          <AdminWeatherPanel initialTheme={initialWeatherTheme} />
+        </div>
+      )}
+
+      {/* TAB 3: DOANH THU & PHÂN TÍCH */}
+      {adminTab === "analytics" && (
+        <div className="mt-6">
+          <AdminAnalyticsPanel orders={orders} />
+        </div>
+      )}
+
+      {/* TAB 1: ĐƠN HÀNG */}
+      {adminTab === "orders" && (
+      <section className="mt-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-lg font-bold text-white">
             <Package className="h-5 w-5 text-[var(--brand-a4)]" />
@@ -1839,9 +1954,32 @@ export function AdminDashboardClient({
           </div>
         )}
       </section>
+      )}
+
+      {/* TAB 2: BÁO GIÁ & HỘP THƯ */}
+      {adminTab === "inbox" && (
+        <div className="mt-6 space-y-10">
+          {/* Quick link to Anonymous Feedback Inbox */}
+          <div className="glass-surface flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4 sm:px-5">
+            <div>
+              <div className="text-sm font-bold text-white">
+                Hòm thư Góp ý ẩn danh từ khách
+              </div>
+              <p className="text-xs text-[var(--brand-mu)]">
+                Xem toàn bộ góp ý ẩn danh và xuất thành file Markdown để nhóm cải tiến.
+              </p>
+            </div>
+            <Link
+              href="/admin/feedback"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[var(--brand-a4)]/45 bg-[var(--brand-a4)]/15 px-4 text-xs font-extrabold text-[var(--brand-a4)] transition-colors hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"
+            >
+              <span>Mở hòm thư góp ý</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </div>
 
       {/* Chatbot Out-of-scope Inbox */}
-      <section className="mt-12 space-y-4">
+      <section className="space-y-4">
         <div className="flex items-center gap-2 text-lg font-bold text-white">
           <MessageCircle className="h-5 w-5 text-[var(--brand-a4)]" />
           <h2>Hộp thư Chatbot ngoài lề ({chatbotThreads.length})</h2>
@@ -2169,6 +2307,8 @@ export function AdminDashboardClient({
           </div>
         )}
       </section>
+        </div>
+      )}
 
       {/* Confirmation Dialog */}
       {confirmModal && (
