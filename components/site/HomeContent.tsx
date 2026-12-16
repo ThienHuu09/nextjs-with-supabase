@@ -9,6 +9,7 @@ import type {
 } from "@/lib/types";
 import { MembersSection } from "./MembersSection";
 import { ServicesAndRequestClient } from "./ServicesAndRequestClient";
+import { SlideShowcaseSection } from "./SlideShowcaseSection";
 
 export async function HomeContent() {
   const supabase = await createClient();
@@ -60,6 +61,7 @@ export async function HomeContent() {
   return (
     <>
       <MembersSection members={members} />
+      <SlideShowcaseSection />
       <ServicesAndRequestClient services={services} />
     </>
   );

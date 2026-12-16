@@ -4,7 +4,7 @@ export const PREVIEW_MEMBERS: MemberWithPortfolio[] = [
   {
     id: "11111111-1111-4111-8111-111111111101",
     full_name: "Nguyễn Thiên Hữu",
-    role: "AI & Robotics",
+    role: "Developer",
     bio: "Nghiên cứu AI, robotics và truy xuất video; nhiều giải thưởng trong nước và quốc tế.",
     avatar_url: "/avatars/huu.jpg",
     external_url: "https://thinhunguyen.github.io/portfolio/",
@@ -65,7 +65,7 @@ export const PREVIEW_MEMBERS: MemberWithPortfolio[] = [
   {
     id: "11111111-1111-4111-8111-111111111103",
     full_name: "Bùi Nhật Cường",
-    role: "Co-developer",
+    role: "Developer",
     bio: "Phát triển hệ thống web, AI và tối ưu trải nghiệm sản phẩm cho nhóm.",
     avatar_url: "/avatars/cuong.jpg",
     external_url: null,

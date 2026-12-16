@@ -9,7 +9,7 @@ export function MembersSection({
   members: MemberWithPortfolio[];
 }) {
   return (
-    <section id="thanh-vien" className="relative py-20 sm:py-28">
+    <section id="thanh-vien" className="relative overflow-x-clip py-20 sm:py-28">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
@@ -35,10 +35,6 @@ export function MembersSection({
                 Thành viên
               </h2>
             </div>
-            <p className="max-w-md text-sm text-[var(--brand-mu)] sm:text-base">
-              Ba sinh viên với thế mạnh AI, Robotics, Truyền thông và Thiết kế.
-              Lật thẻ hoặc bấm mở rộng để xem chi tiết giới thiệu và thành tích.
-            </p>
           </div>
         </ScrollReveal>
 

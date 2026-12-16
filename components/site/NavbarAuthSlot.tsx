@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogIn, LogOut, Shield, ShoppingBag } from "lucide-react";
+import {
+  LogIn,
+  LogOut,
+  Shield,
+  ShieldCheck,
+  ShoppingBag,
+} from "lucide-react";
+import { isAdminEmail } from "@/lib/admin-auth";
 import { createClient } from "@/lib/supabase/client";
 import { hasEnvVars } from "@/lib/utils";
 import { useCart } from "./CartProvider";
@@ -24,7 +31,7 @@ export function NavbarAuthSlot({
     fullName: string | null;
     avatarUrl: string | null;
   } | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isRpcAdmin, setIsRpcAdmin] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -39,7 +46,7 @@ export function NavbarAuthSlot({
       } = await supabase.auth.getUser();
       if (!user) {
         setProfile(null);
-        setIsAdmin(false);
+        setIsRpcAdmin(false);
         setLoaded(true);
         return;
       }
@@ -64,7 +71,7 @@ export function NavbarAuthSlot({
           user.user_metadata?.picture ??
           null,
       });
-      setIsAdmin(adminStatus === true);
+      setIsRpcAdmin(adminStatus === true);
       setLoaded(true);
     };
     void loadProfile();
@@ -74,7 +81,7 @@ export function NavbarAuthSlot({
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!session?.user) {
         setProfile(null);
-        setIsAdmin(false);
+        setIsRpcAdmin(false);
         setLoaded(true);
       } else {
         window.setTimeout(() => {
@@ -85,6 +92,8 @@ export function NavbarAuthSlot({
 
     return () => subscription.unsubscribe();
   }, [compactCartOnly]);
+
+  const isAdmin = isRpcAdmin || isAdminEmail(profile?.email ?? null);
 
   const handleLogout = async () => {
     const supabase = createClient();
@@ -134,14 +143,27 @@ export function NavbarAuthSlot({
         {loaded && profile ? (
           <>
             {isAdmin && (
-              <Link
-                href="/admin/feedback"
-                onClick={onNavigate}
-                className="flex min-h-[44px] items-center gap-2.5 rounded-2xl px-3.5 text-sm font-semibold text-[var(--brand-a4)] transition-colors hover:bg-white/10"
-              >
-                <Shield className="h-4 w-4" />
-                <span>Quản trị feedback</span>
-              </Link>
+              <>
+                <Link
+                  href="/admin"
+                  onClick={onNavigate}
+                  className="flex min-h-[44px] items-center justify-between rounded-2xl border border-emerald-400/35 bg-emerald-500/15 px-3.5 text-sm font-bold text-emerald-200 transition-colors hover:bg-emerald-500/25"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                    <span>Trang Quản trị (Admin)</span>
+                  </span>
+                  <span className="text-xs">→</span>
+                </Link>
+                <Link
+                  href="/admin/feedback"
+                  onClick={onNavigate}
+                  className="flex min-h-[42px] items-center gap-2.5 rounded-2xl px-3.5 text-sm font-semibold text-[var(--brand-a4)] transition-colors hover:bg-white/10"
+                >
+                  <Shield className="h-4 w-4" />
+                  <span>Quản trị feedback</span>
+                </Link>
+              </>
             )}
             <Link
               href="/don-hang"
@@ -212,13 +234,23 @@ export function NavbarAuthSlot({
       {loaded && profile ? (
         <div className="flex items-center gap-1">
           {isAdmin && (
-            <Link
-              href="/admin/feedback"
-              className="inline-flex h-10 items-center gap-1 rounded-full border border-[var(--brand-line)] px-3 text-xs font-semibold text-[var(--brand-a4)] transition-colors hover:bg-white/10"
-            >
-              <Shield className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">QL Góp ý</span>
-            </Link>
+            <>
+              <Link
+                href="/admin"
+                className="inline-flex h-10 items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-200 transition-colors hover:bg-emerald-400 hover:text-[#070A1A]"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Admin</span>
+              </Link>
+              <Link
+                href="/admin/feedback"
+                title="Quản trị feedback ẩn danh"
+                className="inline-flex h-10 items-center gap-1 rounded-full border border-[var(--brand-line)] px-2.5 text-xs font-semibold text-[var(--brand-a4)] transition-colors hover:bg-white/10"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span className="hidden 2xl:inline">QL Góp ý</span>
+              </Link>
+            </>
           )}
           <Link
             href="/don-hang"
@@ -238,7 +270,7 @@ export function NavbarAuthSlot({
                   .toUpperCase()}
               </span>
             )}
-            <span className="max-w-[90px] truncate">
+            <span className="max-w-[80px] truncate">
               {profile.fullName || profile.email}
             </span>
           </Link>

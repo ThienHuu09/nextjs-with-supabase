@@ -2,15 +2,28 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import {
+  AdminMaintenanceBanner,
+  MaintenanceScreen,
+} from "@/components/site/MaintenanceScreen";
 import { OrderHistoryClient } from "@/components/site/OrderHistoryClient";
+import { isAdminEmail } from "@/lib/admin-auth";
+import { getMaintenanceStatus } from "@/lib/maintenance";
 import { createClient } from "@/lib/supabase/server";
 import type { CustomerRequest, OrderItem, OrderWithItems } from "@/lib/types";
 
 async function OrderHistoryLoader() {
-  const supabase = await createClient();
+  const [maintenance, supabase] = await Promise.all([
+    getMaintenanceStatus(),
+    createClient(),
+  ]);
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  if (maintenance.maintenanceMode && !isAdminEmail(user?.email)) {
+    return <MaintenanceScreen message={maintenance.maintenanceMessage} />;
+  }
 
   if (!user) {
     redirect("/auth/login");
@@ -20,14 +33,14 @@ async function OrderHistoryLoader() {
     supabase
       .from("cart_orders")
       .select(
-        "id, payment_code, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
+        "id, payment_code, public_token, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, fulfillment_status, started_at, delivery_url, delivery_note, delivered_at, warranty_until, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
       )
       .eq("user_id", user.id)
       .order("created_at", { ascending: false }),
     supabase
       .from("requests")
       .select(
-        "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, created_at",
+        "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, quoted_price_vnd, quote_note, quoted_at, quote_payment_code, created_at",
       )
       .eq("user_id", user.id)
       .order("created_at", { ascending: false }),
@@ -50,11 +63,14 @@ async function OrderHistoryLoader() {
   }));
 
   return (
-    <OrderHistoryClient
-      userEmail={user.email ?? ""}
-      orders={orders}
-      requests={requests}
-    />
+    <>
+      <OrderHistoryClient
+        userEmail={user.email ?? ""}
+        orders={orders}
+        requests={requests}
+      />
+      {maintenance.maintenanceMode && <AdminMaintenanceBanner />}
+    </>
   );
 }
 

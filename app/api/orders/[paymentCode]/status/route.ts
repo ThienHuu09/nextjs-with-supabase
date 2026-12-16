@@ -18,9 +18,36 @@ export async function GET(
     );
   }
 
-  const db = hasAdminClientConfig() ? createAdminClient() : await createClient();
+  if (hasAdminClientConfig()) {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("cart_orders")
+      .select("payment_code, payment_status, paid_at, total_vnd")
+      .eq("payment_code", normalized)
+      .maybeSingle();
 
-  const { data, error } = await db
+    if (!error && data) {
+      return NextResponse.json(data, {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+  }
+
+  // Fallback without service_role: use SECURITY DEFINER RPC get_order_payment_status
+  const supabase = await createClient();
+  const { data: rpcRows, error: rpcError } = await supabase.rpc(
+    "get_order_payment_status",
+    { p_payment_code: normalized },
+  );
+
+  if (!rpcError && Array.isArray(rpcRows) && rpcRows.length > 0) {
+    return NextResponse.json(rpcRows[0], {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  // Last fallback: direct select (works for authenticated owner / admin)
+  const { data, error } = await supabase
     .from("cart_orders")
     .select("payment_code, payment_status, paid_at, total_vnd")
     .eq("payment_code", normalized)

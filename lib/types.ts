@@ -70,6 +70,12 @@ export interface CartItem {
 }
 
 export type PaymentStatus = "pending" | "paid" | "expired" | "cancelled";
+export type FulfillmentStatus =
+  | "waiting_payment"
+  | "paid_waiting"
+  | "in_progress"
+  | "delivered"
+  | "cancelled";
 
 export interface OrderItem {
   id: string;
@@ -85,9 +91,26 @@ export interface OrderItem {
   created_at: string;
 }
 
+export interface OrderAttachment {
+  name: string;
+  url: string;
+  size: number;
+}
+
+export interface SupportMessage {
+  id: string;
+  session_id?: string | null;
+  order_id?: string | null;
+  sender: "customer" | "admin";
+  sender_name: string | null;
+  message: string;
+  created_at: string;
+}
+
 export interface Order {
   id: string;
   payment_code: string;
+  public_token?: string | null;
   user_id: string | null;
   customer_name: string;
   contact: string;
@@ -95,9 +118,41 @@ export interface Order {
   deadline: string | null;
   total_vnd: number;
   payment_status: PaymentStatus;
+  fulfillment_status?: FulfillmentStatus;
+  started_at?: string | null;
+  delivery_url?: string | null;
+  delivery_note?: string | null;
+  delivered_at?: string | null;
+  warranty_until?: string | null;
+  assigned_to?: string | null;
+  internal_note?: string | null;
+  attachment_urls?: OrderAttachment[];
   sepay_transaction_id: string | null;
   paid_at: string | null;
   created_at: string;
+}
+
+export interface PublicOrderTimeline {
+  payment_code: string;
+  customer_name: string;
+  total_vnd: number;
+  payment_status: PaymentStatus;
+  fulfillment_status: FulfillmentStatus;
+  created_at: string;
+  paid_at: string | null;
+  started_at: string | null;
+  delivered_at: string | null;
+  warranty_until: string | null;
+  delivery_url: string | null;
+  delivery_note: string | null;
+  items: Array<{
+    id: string;
+    service_name: string;
+    addon_names: string[];
+    is_rush: boolean;
+    quantity: number;
+    line_total_vnd: number;
+  }>;
 }
 
 export interface OrderWithItems extends Order {
@@ -116,4 +171,9 @@ export interface CustomerRequest {
   status: string;
   created_at: string;
   service_name?: string;
+  attachment_urls?: OrderAttachment[];
+  quoted_price_vnd?: number | null;
+  quote_note?: string | null;
+  quoted_at?: string | null;
+  quote_payment_code?: string | null;
 }

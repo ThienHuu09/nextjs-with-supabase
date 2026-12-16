@@ -1,6 +1,16 @@
 "use server";
 
 import { z } from "zod";
+import { isAdminEmail } from "@/lib/admin-auth";
+import { getMaintenanceStatus } from "@/lib/maintenance";
+import {
+  notifyCustomerTransferred,
+  notifyNewQuoteRequest,
+  notifyOrderDelivered,
+  notifyOrderPaid,
+  notifyOrderStarted,
+  notifySupportQuestion,
+} from "@/lib/discord";
 import { PREVIEW_SERVICES } from "@/lib/preview-data";
 import { buildSepayQrUrl, generatePaymentCode, getSepayConfig } from "@/lib/sepay";
 import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
@@ -16,6 +26,17 @@ export interface SubmitRequestState {
       string
     >
   >;
+}
+
+function isAllowedAttachmentUrl(url: string): boolean {
+  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(
+    /\/+$/,
+    "",
+  );
+  if (!baseUrl) return false;
+  return url.startsWith(
+    `${baseUrl}/storage/v1/object/public/order-attachments/`,
+  );
 }
 
 const requestSchema = z.object({
@@ -115,14 +136,23 @@ export async function submitRequestAction(
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [maintenance, { data: { user } }] = await Promise.all([
+    getMaintenanceStatus(),
+    supabase.auth.getUser(),
+  ]);
+
+  if (maintenance.maintenanceMode && !isAdminEmail(user?.email)) {
+    return {
+      status: "error",
+      message:
+        "Website hiện đang tạm bảo trì để nâng cấp. Vui lòng quay lại sau nhé!",
+    };
+  }
 
   // Verify service exists & is active on the server
   const { data: service, error: serviceError } = await supabase
     .from("services")
-    .select("id, allows_rush")
+    .select("id, name, allows_rush")
     .eq("id", parsed.data.service_id)
     .eq("is_active", true)
     .maybeSingle();
@@ -152,6 +182,30 @@ export async function submitRequestAction(
 
   const safeIsRush = service.allows_rush ? parsed.data.is_rush : false;
 
+  const rawAttachments = String(formData.get("attachment_urls") ?? "[]");
+  let parsedAttachments: Array<{ name: string; url: string; size: number }> = [];
+  try {
+    const arr = JSON.parse(rawAttachments);
+    if (Array.isArray(arr)) {
+      parsedAttachments = arr
+        .slice(0, 5)
+        .filter(
+          (a) =>
+            a &&
+            typeof a.name === "string" &&
+            typeof a.url === "string" &&
+            isAllowedAttachmentUrl(a.url),
+        )
+        .map((a) => ({
+          name: a.name.slice(0, 200),
+          url: a.url,
+          size: Number(a.size) || 0,
+        }));
+    }
+  } catch {
+    parsedAttachments = [];
+  }
+
   const basePayload = {
     customer_name: parsed.data.customer_name,
     contact: parsed.data.contact,
@@ -161,6 +215,7 @@ export async function submitRequestAction(
     details: parsed.data.details,
     deadline: parsedDeadline,
     status: "new",
+    attachment_urls: parsedAttachments,
   };
 
   // IMPORTANT: Never chain .select() after .insert() because anon only has INSERT permission
@@ -188,6 +243,15 @@ export async function submitRequestAction(
     };
   }
 
+  await notifyNewQuoteRequest({
+    customerName: parsed.data.customer_name,
+    contact: parsed.data.contact,
+    serviceName: service.name || "Dịch vụ theo yêu cầu",
+    isRush: safeIsRush,
+    details: parsed.data.details,
+    deadline: parsed.data.deadline ?? null,
+  });
+
   return {
     status: "success",
     message:
@@ -204,6 +268,17 @@ const cartOrderItemSchema = z.object({
   addonIds: z.array(z.string().uuid()).default([]),
   isRush: z.boolean().default(false),
   quantity: z.number().int().min(1).max(20),
+});
+
+const attachmentSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  url: z
+    .string()
+    .url()
+    .refine((u) => isAllowedAttachmentUrl(u), {
+      message: "Đường dẫn tệp đính kèm không hợp lệ.",
+    }),
+  size: z.number().nonnegative().max(10 * 1024 * 1024),
 });
 
 const createCartOrderSchema = z.object({
@@ -229,6 +304,7 @@ const createCartOrderSchema = z.object({
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
   website: z.string().optional(),
+  attachments: z.array(attachmentSchema).max(5).optional().default([]),
   items: z
     .array(cartOrderItemSchema)
     .min(1, "Giỏ hàng đang trống. Vui lòng chọn ít nhất 1 gói dịch vụ.")
@@ -241,6 +317,7 @@ export interface CreateCartOrderResult {
   status: "success" | "error";
   message?: string;
   paymentCode?: string;
+  publicToken?: string;
   totalVnd?: number;
   qrUrl?: string;
   bank?: string;
@@ -319,9 +396,18 @@ export async function createCartOrderAction(
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [maintenance, { data: { user } }] = await Promise.all([
+    getMaintenanceStatus(),
+    supabase.auth.getUser(),
+  ]);
+
+  if (maintenance.maintenanceMode && !isAdminEmail(user?.email)) {
+    return {
+      status: "error",
+      message:
+        "Website hiện đang tạm bảo trì để nâng cấp. Vui lòng quay lại sau nhé!",
+    };
+  }
 
   const serviceIds = Array.from(
     new Set(parsed.data.items.map((item) => item.serviceId)),
@@ -415,10 +501,12 @@ export async function createCartOrderAction(
   const dbClient = hasAdminClientConfig() ? createAdminClient() : supabase;
   const paymentCode = generatePaymentCode();
   const orderId = crypto.randomUUID();
+  const publicToken = crypto.randomUUID();
 
-  const { error: orderError } = await dbClient.from("cart_orders").insert({
+  let { error: orderError } = await dbClient.from("cart_orders").insert({
     id: orderId,
     payment_code: paymentCode,
+    public_token: publicToken,
     user_id: user?.id ?? null,
     customer_name: parsed.data.customer_name,
     contact: parsed.data.contact,
@@ -426,12 +514,30 @@ export async function createCartOrderAction(
     deadline: parsedDeadline,
     total_vnd: totalVnd,
     payment_status: "pending",
+    fulfillment_status: "waiting_payment",
+    attachment_urls: parsed.data.attachments,
   });
+
+  // Fallback if migration 007 hasn't added public_token yet
+  if (orderError && orderError.message?.includes("public_token")) {
+    const retry = await dbClient.from("cart_orders").insert({
+      id: orderId,
+      payment_code: paymentCode,
+      user_id: user?.id ?? null,
+      customer_name: parsed.data.customer_name,
+      contact: parsed.data.contact,
+      details: parsed.data.details || null,
+      deadline: parsedDeadline,
+      total_vnd: totalVnd,
+      payment_status: "pending",
+    });
+    orderError = retry.error;
+  }
 
   if (orderError) {
     return {
       status: "error",
-      message: `Không thể tạo đơn hàng lúc này (${orderError.code || "DB_ERROR"}). Vui lòng chạy file SQL 002_cart_orders_sepay.sql trên Supabase.`,
+      message: `Không thể tạo đơn hàng lúc này (${orderError.code || "DB_ERROR"}). Vui lòng chạy file SQL migration trên Supabase.`,
     };
   }
 
@@ -449,6 +555,19 @@ export async function createCartOrderAction(
     };
   }
 
+  // Record "created" event when admin client is available
+  if (hasAdminClientConfig()) {
+    await dbClient
+      .from("cart_order_events")
+      .insert({
+        order_id: orderId,
+        type: "created",
+        message: "Khách tạo đơn hàng mới",
+        actor_id: user?.id ?? null,
+      })
+      .then(() => undefined, () => undefined);
+  }
+
   const cfg = getSepayConfig();
   const qrUrl = buildSepayQrUrl({
     amount: totalVnd,
@@ -456,14 +575,1179 @@ export async function createCartOrderAction(
     showinfo: true,
   });
 
+  // Note: Unpaid orders are intentionally NOT sent to Discord to avoid spam;
+  // Discord #thanh-toan is notified only when the customer clicks "Tôi đã chuyển khoản".
   return {
     status: "success",
     paymentCode,
+    publicToken,
     totalVnd,
     qrUrl,
     bank: cfg.bank,
     acc: cfg.acc,
     holder: cfg.holder,
     store: cfg.store,
+  };
+}
+
+// ============================================================
+// CUSTOMER "I HAVE TRANSFERRED" & ADMIN 1-CLICK CONFIRM ACTIONS
+// ============================================================
+
+export async function notifyCustomerTransferredAction(params: {
+  paymentCode: string;
+  totalVnd: number;
+  customerName?: string;
+  contact?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const code = params.paymentCode.trim().toUpperCase();
+  if (!/^SLIDE[A-Z0-9]{6}$/.test(code)) {
+    return { ok: false, message: "Mã đơn hàng không hợp lệ." };
+  }
+
+  let verifiedTotalVnd = params.totalVnd;
+  let resolvedName = params.customerName?.trim().slice(0, 100) || null;
+  let resolvedContact = params.contact?.trim().slice(0, 200) || null;
+
+  if (hasEnvVars) {
+    const supabase = await createClient();
+    const { data: rpcRows } = await supabase.rpc("get_order_payment_status", {
+      p_payment_code: code,
+    });
+    const orderRow =
+      Array.isArray(rpcRows) && rpcRows.length > 0
+        ? (rpcRows[0] as {
+            payment_status: string;
+            total_vnd: number;
+          })
+        : null;
+
+    if (!orderRow) {
+      return { ok: false, message: "Không tìm thấy đơn hàng để xác nhận." };
+    }
+    if (orderRow.payment_status !== "pending") {
+      return {
+        ok: false,
+        message: "Đơn hàng này không còn ở trạng thái chờ thanh toán.",
+      };
+    }
+    // Always trust server-side total_vnd instead of client-supplied amount
+    verifiedTotalVnd = Number(orderRow.total_vnd);
+
+    if (!resolvedName || !resolvedContact) {
+      const { data: detailRow } = await supabase
+        .from("cart_orders")
+        .select("customer_name, contact")
+        .eq("payment_code", code)
+        .maybeSingle();
+      if (detailRow) {
+        resolvedName =
+          resolvedName || (detailRow.customer_name as string | null);
+        resolvedContact =
+          resolvedContact || (detailRow.contact as string | null);
+      }
+    }
+  }
+
+  await notifyCustomerTransferred({
+    paymentCode: code,
+    totalVnd: verifiedTotalVnd,
+    customerName: resolvedName,
+    contact: resolvedContact,
+  });
+
+  return {
+    ok: true,
+    message:
+      "Đã báo nhóm kiểm tra chuyển khoản! Màn hình sẽ tự động đổi sang Đã thanh toán ngay khi nhóm bấm xác nhận.",
+  };
+}
+
+export async function confirmOrderPaidAction(orderId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!z.string().uuid().safeParse(orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền xác nhận đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: order, error: findErr } = await db
+    .from("cart_orders")
+    .select("id, payment_code, customer_name, contact, total_vnd, payment_status")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (findErr || !order) {
+    return {
+      ok: false,
+      message: "Không tìm thấy đơn hàng hoặc thiếu quyền cập nhật trên Supabase.",
+    };
+  }
+
+  if (order.payment_status === "paid") {
+    return { ok: true, message: "Đơn hàng này đã được xác nhận trước đó." };
+  }
+
+  const txId = `manual-${user.email?.split("@")[0] || "admin"}-${Date.now()}`;
+  const { data: updatedRows, error: updateErr } = await db
+    .from("cart_orders")
+    .update({
+      payment_status: "paid",
+      fulfillment_status: "paid_waiting",
+      sepay_transaction_id: txId,
+      paid_at: new Date().toISOString(),
+    })
+    .eq("id", order.id)
+    .eq("payment_status", "pending")
+    .select("id");
+
+  if (updateErr) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật trạng thái đơn (${updateErr.code || "DB_ERROR"}). Hãy đảm bảo đã chạy file SQL 007_order_progress_timeline.sql trên Supabase.`,
+    };
+  }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    return { ok: true, message: "Đơn hàng này đã được xác nhận trước đó." };
+  }
+
+  await db
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "paid",
+      message: "Admin xác nhận thủ công",
+      actor_id: user.id,
+    })
+    .then(() => undefined, () => undefined);
+
+  await db
+    .from("requests")
+    .update({ status: "in_progress" })
+    .eq("quote_payment_code", order.payment_code)
+    .then(() => undefined, () => undefined);
+
+  await notifyOrderPaid({
+    paymentCode: order.payment_code,
+    customerName: order.customer_name,
+    contact: order.contact,
+    totalVnd: order.total_vnd,
+    transferAmount: order.total_vnd,
+    txId,
+  });
+
+  return {
+    ok: true,
+    message: `Đã xác nhận thanh toán cho đơn ${order.payment_code}!`,
+  };
+}
+
+export async function startOrderWorkAction(
+  orderId: string,
+  assignedTo?: string | null,
+): Promise<{
+  ok: boolean;
+  message: string;
+  assignedTo?: string | null;
+}> {
+  if (!z.string().uuid().safeParse(orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const cleanAssignee = assignedTo?.trim() || null;
+  if (cleanAssignee && !ALLOWED_ASSIGNEES.has(cleanAssignee)) {
+    return { ok: false, message: "Người phụ trách không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền thao tác đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: order, error: findErr } = await db
+    .from("cart_orders")
+    .select(
+      "id, payment_code, customer_name, payment_status, fulfillment_status, assigned_to",
+    )
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (findErr || !order) {
+    return { ok: false, message: "Không tìm thấy đơn hàng." };
+  }
+
+  if (order.payment_status !== "paid" || order.fulfillment_status !== "paid_waiting") {
+    return {
+      ok: false,
+      message: "Chỉ có thể bắt đầu làm các đơn ở trạng thái Đã thanh toán (chờ làm).",
+    };
+  }
+
+  const finalAssignee = cleanAssignee || (order.assigned_to as string | null);
+  if (!finalAssignee) {
+    return {
+      ok: false,
+      message: "Vui lòng chọn 1 người phụ trách trọn gói (Hữu / Cường / Khánh) trước khi bắt đầu làm!",
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: updatedRows, error: updateErr } = await db
+    .from("cart_orders")
+    .update({
+      fulfillment_status: "in_progress",
+      started_at: nowIso,
+      assigned_to: finalAssignee,
+    })
+    .eq("id", order.id)
+    .eq("payment_status", "paid")
+    .eq("fulfillment_status", "paid_waiting")
+    .select("id");
+
+  if (updateErr) {
+    return {
+      ok: false,
+      message: `Không thể chuyển trạng thái bắt đầu làm (${updateErr.code || "DB_ERROR"}).`,
+    };
+  }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    return { ok: false, message: "Đơn này đã được bắt đầu làm trước đó." };
+  }
+
+  await db
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "started",
+      message: `${finalAssignee} nhận làm trọn gói đơn hàng`,
+      actor_id: user.id,
+    })
+    .then(() => undefined, () => undefined);
+
+  await notifyOrderStarted({
+    paymentCode: order.payment_code,
+    customerName: order.customer_name,
+    startedBy: `${finalAssignee} (phụ trách trọn gói)`,
+  });
+
+  return {
+    ok: true,
+    assignedTo: finalAssignee,
+    message: `${finalAssignee} đã bắt đầu làm trọn gói đơn ${order.payment_code}!`,
+  };
+}
+
+export async function cancelOrderAction(orderId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!z.string().uuid().safeParse(orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền hủy đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { error } = await db
+    .from("cart_orders")
+    .update({ payment_status: "cancelled", fulfillment_status: "cancelled" })
+    .eq("id", orderId)
+    .eq("payment_status", "pending");
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể hủy đơn (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return { ok: true, message: "Đã hủy đơn hàng chưa thanh toán." };
+}
+
+export async function expireStaleOrdersAction(): Promise<{
+  ok: boolean;
+  message: string;
+  count?: number;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền thực hiện thao tác này." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  const { data, error } = await db
+    .from("cart_orders")
+    .update({ payment_status: "expired", fulfillment_status: "cancelled" })
+    .eq("payment_status", "pending")
+    .lt("created_at", cutoffIso)
+    .select("id");
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể dọn đơn quá hạn (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  const count = data?.length ?? 0;
+  return {
+    ok: true,
+    count,
+    message:
+      count > 0
+        ? `Đã chuyển ${count} đơn quá 24 giờ chưa thanh toán sang trạng thái Hết hạn.`
+        : "Không có đơn nào quá 24 giờ chưa thanh toán.",
+  };
+}
+
+export async function updateRequestStatusAction(
+  requestId: string,
+  status: "contacted" | "completed" | "cancelled",
+): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(requestId).success) {
+    return { ok: false, message: "ID yêu cầu không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền cập nhật yêu cầu này." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db
+    .from("requests")
+    .update({ status })
+    .eq("id", requestId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật yêu cầu (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  const labels: Record<typeof status, string> = {
+    contacted: "Đã đánh dấu: Đã liên hệ báo giá.",
+    completed: "Đã đánh dấu: Hoàn thành.",
+    cancelled: "Đã đánh dấu: Đã hủy.",
+  };
+  return { ok: true, message: labels[status] };
+}
+
+export async function deleteRequestAction(
+  requestId: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(requestId).success) {
+    return { ok: false, message: "ID yêu cầu không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền xóa yêu cầu này." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db.from("requests").delete().eq("id", requestId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể xóa yêu cầu (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return { ok: true, message: "Đã xóa yêu cầu báo giá." };
+}
+
+export async function deliverOrderAction(params: {
+  orderId: string;
+  deliveryUrl?: string;
+  deliveryNote?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(params.orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const trimmedUrl = (params.deliveryUrl ?? "").trim();
+  if (trimmedUrl.length > 0) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(trimmedUrl);
+    } catch {
+      return {
+        ok: false,
+        message:
+          "Link giao file không hợp lệ (cần bắt đầu bằng https:// hoặc bỏ trống).",
+      };
+    }
+    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+      return {
+        ok: false,
+        message: "Chỉ chấp nhận đường dẫn http:// hoặc https://.",
+      };
+    }
+  }
+
+  const trimmedNote = (params.deliveryNote ?? "").trim().slice(0, 1000) || null;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền giao bài đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: order, error: findErr } = await db
+    .from("cart_orders")
+    .select("id, payment_code, customer_name, contact, fulfillment_status")
+    .eq("id", params.orderId)
+    .maybeSingle();
+
+  if (findErr || !order) {
+    return { ok: false, message: "Không tìm thấy đơn hàng." };
+  }
+
+  if (order.fulfillment_status !== "in_progress") {
+    return {
+      ok: false,
+      message: "Chỉ có thể xác nhận hoàn thành các đơn đang ở trạng thái Đang làm.",
+    };
+  }
+
+  const now = new Date();
+  const deliveredIso = now.toISOString();
+  const warrantyUntilIso = new Date(
+    now.getTime() + 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  const { data: updatedRows, error: updateErr } = await db
+    .from("cart_orders")
+    .update({
+      fulfillment_status: "delivered",
+      delivery_url: trimmedUrl || null,
+      delivery_note: trimmedNote,
+      delivered_at: deliveredIso,
+      warranty_until: warrantyUntilIso,
+    })
+    .eq("id", order.id)
+    .eq("fulfillment_status", "in_progress")
+    .select("id");
+
+  if (updateErr) {
+    return {
+      ok: false,
+      message: `Không thể lưu trạng thái hoàn thành (${updateErr.code || "DB_ERROR"}).`,
+    };
+  }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    return { ok: false, message: "Đơn này đã được giao trước đó." };
+  }
+
+  await db
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "delivered",
+      message: trimmedNote || "Admin xác nhận hoàn thành và giao bài",
+      actor_id: user.id,
+    })
+    .then(() => undefined, () => undefined);
+
+  await db
+    .from("requests")
+    .update({ status: "completed" })
+    .eq("quote_payment_code", order.payment_code)
+    .then(() => undefined, () => undefined);
+
+  await notifyOrderDelivered({
+    paymentCode: order.payment_code,
+    customerName: order.customer_name,
+    contact: order.contact,
+    deliveryUrl: trimmedUrl || null,
+    deliveryNote: trimmedNote,
+    deliveredBy: user.email,
+  });
+
+  return {
+    ok: true,
+    message: `Đã hoàn thành và giao bài cho đơn ${order.payment_code}! Bảo hành 24 giờ đã bắt đầu.`,
+  };
+}
+
+export async function sendSupportQuestionAction(params: {
+  sessionId: string;
+  question: string;
+  senderName?: string;
+}): Promise<{ ok: boolean }> {
+  const question = params.question.trim();
+  const sessionId = params.sessionId.trim();
+  if (
+    question.length < 1 ||
+    question.length > 2000 ||
+    sessionId.length < 8 ||
+    sessionId.length > 80
+  ) {
+    return { ok: false };
+  }
+
+  if (hasEnvVars) {
+    const supabase = await createClient();
+    await supabase
+      .from("support_messages")
+      .insert({
+        session_id: sessionId,
+        sender: "customer",
+        sender_name: params.senderName?.trim().slice(0, 100) || "Khách web",
+        message: question,
+      })
+      .then(() => undefined, () => undefined);
+  }
+
+  await notifySupportQuestion({
+    question,
+    contact: `Phiên Chatbot: ${sessionId.slice(0, 12)} (trả lời ngay trên /admin)`,
+  });
+
+  return { ok: true };
+}
+
+export async function sendOrderChatMessageAction(params: {
+  token: string;
+  message: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const message = params.message.trim();
+  if (!message || message.length > 2000) {
+    return { ok: false, error: "Tin nhắn không hợp lệ." };
+  }
+  if (!z.string().uuid().safeParse(params.token).success) {
+    return { ok: false, error: "Link đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("post_order_chat_by_token", {
+    p_token: params.token,
+    p_message: message,
+  });
+
+  const res = data as
+    | { ok?: boolean; error?: string; payment_code?: string; customer_name?: string }
+    | null;
+
+  if (error || !res?.ok) {
+    return { ok: false, error: res?.error || "Không thể gửi tin nhắn lúc này." };
+  }
+
+  await notifySupportQuestion({
+    question: `[Đơn ${res.payment_code}] ${message}`,
+    contact: `${res.customer_name || "Khách"} — trả lời trực tiếp trên /admin`,
+  });
+
+  return { ok: true };
+}
+
+export async function adminReplySupportAction(params: {
+  sessionId?: string | null;
+  orderId?: string | null;
+  message: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const cleanMsg = params.message.trim();
+  if (cleanMsg.length < 1 || cleanMsg.length > 2000) {
+    return { ok: false, message: "Vui lòng nhập nội dung trả lời." };
+  }
+  if (!params.sessionId && !params.orderId) {
+    return { ok: false, message: "Thiếu đích gửi tin nhắn." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền trả lời." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db.from("support_messages").insert({
+    session_id: params.orderId ? null : params.sessionId,
+    order_id: params.orderId || null,
+    sender: "admin",
+    sender_name: user.email?.split("@")[0] || "Admin",
+    message: cleanMsg,
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể gửi trả lời (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return { ok: true, message: "Đã gửi câu trả lời cho khách!" };
+}
+
+export async function quoteRequestAction(params: {
+  requestId: string;
+  priceVnd: number;
+  quoteNote?: string;
+}): Promise<{ ok: boolean; message: string; paymentCode?: string }> {
+  if (!z.string().uuid().safeParse(params.requestId).success) {
+    return { ok: false, message: "ID yêu cầu không hợp lệ." };
+  }
+  const cleanPrice = Math.round(Number(params.priceVnd));
+  if (!Number.isFinite(cleanPrice) || cleanPrice < 1000 || cleanPrice > 100_000_000) {
+    return { ok: false, message: "Vui lòng nhập giá báo hợp lệ (từ 1.000đ)." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền báo giá." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: existingReq } = await db
+    .from("requests")
+    .select("quote_payment_code")
+    .eq("id", params.requestId)
+    .maybeSingle();
+
+  const paymentCode =
+    (existingReq?.quote_payment_code as string | null) || generatePaymentCode();
+
+  const { error } = await db
+    .from("requests")
+    .update({
+      status: "quoted",
+      quoted_price_vnd: cleanPrice,
+      quote_note: params.quoteNote?.trim().slice(0, 1000) || null,
+      quoted_at: new Date().toISOString(),
+      quote_payment_code: paymentCode,
+    })
+    .eq("id", params.requestId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể lưu báo giá (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  // If customer already opened QR for this quote before, keep cart_orders total_vnd in sync
+  await db
+    .from("cart_orders")
+    .update({ total_vnd: cleanPrice })
+    .eq("payment_code", paymentCode)
+    .eq("payment_status", "pending")
+    .then(() => undefined, () => undefined);
+
+  return {
+    ok: true,
+    paymentCode,
+    message: `Đã gửi báo giá ${new Intl.NumberFormat("vi-VN").format(cleanPrice)}đ (mã ${paymentCode}) cho khách!`,
+  };
+}
+
+export async function ensureQuoteOrderAction(requestId: string): Promise<{
+  ok: boolean;
+  message?: string;
+  paymentCode?: string;
+  publicToken?: string;
+  totalVnd?: number;
+  qrUrl?: string;
+  alreadyPaid?: boolean;
+}> {
+  if (!z.string().uuid().safeParse(requestId).success) {
+    return { ok: false, message: "ID yêu cầu báo giá không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const [maintenance, { data: { user } }] = await Promise.all([
+    getMaintenanceStatus(),
+    supabase.auth.getUser(),
+  ]);
+
+  if (maintenance.maintenanceMode && !isAdminEmail(user?.email)) {
+    return {
+      ok: false,
+      message:
+        "Website hiện đang tạm bảo trì để nâng cấp. Vui lòng quay lại sau nhé!",
+    };
+  }
+
+  if (!user) {
+    return { ok: false, message: "Vui lòng đăng nhập để thanh toán báo giá." };
+  }
+
+  const { data: req, error: reqErr } = await supabase
+    .from("requests")
+    .select(
+      "id, user_id, customer_name, contact, service_id, is_rush, details, deadline, attachment_urls, quoted_price_vnd, quote_note, quote_payment_code",
+    )
+    .eq("id", requestId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (reqErr || !req) {
+    return { ok: false, message: "Không tìm thấy yêu cầu báo giá của bạn." };
+  }
+
+  const quotedPrice = Number(req.quoted_price_vnd);
+  if (!Number.isFinite(quotedPrice) || quotedPrice < 1000) {
+    return { ok: false, message: "Yêu cầu này chưa có giá báo hợp lệ." };
+  }
+
+  const paymentCode =
+    (req.quote_payment_code as string | null) || generatePaymentCode();
+
+  // Check if a cart_order already exists for this paymentCode
+  const { data: existingOrder } = await supabase
+    .from("cart_orders")
+    .select("id, payment_code, public_token, total_vnd, payment_status")
+    .eq("payment_code", paymentCode)
+    .maybeSingle();
+
+  if (existingOrder) {
+    if (existingOrder.payment_status === "paid") {
+      return {
+        ok: true,
+        alreadyPaid: true,
+        paymentCode: existingOrder.payment_code as string,
+        publicToken: (existingOrder.public_token as string | null) ?? undefined,
+        totalVnd: Number(existingOrder.total_vnd),
+      };
+    }
+
+    const totalVnd = Number(existingOrder.total_vnd);
+    return {
+      ok: true,
+      paymentCode: existingOrder.payment_code as string,
+      publicToken: (existingOrder.public_token as string | null) ?? undefined,
+      totalVnd,
+      qrUrl: buildSepayQrUrl({
+        amount: totalVnd,
+        des: existingOrder.payment_code as string,
+        showinfo: true,
+      }),
+    };
+  }
+
+  // Resolve service name for cart_order_items
+  let serviceName = "Dịch vụ báo giá theo yêu cầu";
+  if (req.service_id) {
+    const { data: svc } = await supabase
+      .from("services")
+      .select("name")
+      .eq("id", req.service_id)
+      .maybeSingle();
+    if (svc?.name) {
+      serviceName = `${svc.name as string} (Báo giá)`;
+    }
+  }
+
+  const combinedDetails = [
+    req.details ? String(req.details) : "",
+    req.quote_note ? `[Ghi chú báo giá]: ${String(req.quote_note)}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const { data: createdOrder, error: createErr } = await supabase
+    .from("cart_orders")
+    .insert({
+      payment_code: paymentCode,
+      user_id: user.id,
+      customer_name: req.customer_name,
+      contact: req.contact,
+      details: combinedDetails || null,
+      deadline: req.deadline ?? null,
+      attachment_urls: Array.isArray(req.attachment_urls)
+        ? req.attachment_urls
+        : [],
+      total_vnd: quotedPrice,
+      payment_status: "pending",
+      fulfillment_status: "waiting_payment",
+    })
+    .select("id, payment_code, public_token, total_vnd")
+    .single();
+
+  if (createErr || !createdOrder) {
+    return {
+      ok: false,
+      message: `Không thể khởi tạo đơn thanh toán báo giá (${createErr?.code || "DB_ERROR"}).`,
+    };
+  }
+
+  await supabase
+    .from("cart_order_items")
+    .insert({
+      order_id: createdOrder.id,
+      service_id: req.service_id || "quote-custom",
+      service_name: serviceName,
+      addon_ids: [],
+      addon_names: [],
+      is_rush: Boolean(req.is_rush),
+      quantity: 1,
+      unit_price_vnd: quotedPrice,
+      line_total_vnd: quotedPrice,
+    })
+    .then(() => undefined, () => undefined);
+
+  return {
+    ok: true,
+    paymentCode: createdOrder.payment_code as string,
+    publicToken: (createdOrder.public_token as string | null) ?? undefined,
+    totalVnd: Number(createdOrder.total_vnd),
+    qrUrl: buildSepayQrUrl({
+      amount: Number(createdOrder.total_vnd),
+      des: createdOrder.payment_code as string,
+      showinfo: true,
+    }),
+  };
+}
+
+export async function resetAdminRevenueAction(options?: {
+  clear?: boolean;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  revenueResetAt?: string | null;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền thao tác doanh thu." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const nowIso = new Date().toISOString();
+  const nextResetAt = options?.clear ? null : nowIso;
+
+  const { error } = await db.from("studio_admin_stats").upsert(
+    {
+      id: 1,
+      revenue_reset_at: nextResetAt,
+      updated_at: nowIso,
+    },
+    { onConflict: "id" },
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật mốc doanh thu (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    revenueResetAt: nextResetAt,
+    message: options?.clear
+      ? "Đã khôi phục tính tổng doanh thu toàn thời gian!"
+      : "Đã reset Doanh thu đã thu về 0đ!",
+  };
+}
+
+export async function updateDeliveredCountOverrideAction(
+  count: number | null,
+): Promise<{
+  ok: boolean;
+  message: string;
+  deliveredCountOverride?: number | null;
+}> {
+  if (count !== null) {
+    const clean = Math.round(Number(count));
+    if (!Number.isFinite(clean) || clean < 0 || clean > 1_000_000) {
+      return { ok: false, message: "Số đơn đã giao không hợp lệ (từ 0 trở lên)." };
+    }
+    count = clean;
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền chỉnh sửa thống kê." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const nowIso = new Date().toISOString();
+
+  const { error } = await db.from("studio_admin_stats").upsert(
+    {
+      id: 1,
+      delivered_count_override: count,
+      updated_at: nowIso,
+    },
+    { onConflict: "id" },
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể lưu số đơn đã giao (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    deliveredCountOverride: count,
+    message:
+      count === null
+        ? "Đã chuyển số đơn đã giao về chế độ đếm tự động!"
+        : `Đã cập nhật số đơn đã giao thành ${count}!`,
+  };
+}
+
+export async function deleteOrderAction(orderId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!z.string().uuid().safeParse(orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền xóa đơn hàng." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: existing, error: findErr } = await db
+    .from("cart_orders")
+    .select("id, payment_code, payment_status, fulfillment_status")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (findErr || !existing) {
+    return { ok: false, message: "Không tìm thấy đơn hàng." };
+  }
+
+  const isDeletable =
+    existing.fulfillment_status === "delivered" ||
+    existing.payment_status === "cancelled" ||
+    existing.payment_status === "expired";
+
+  if (!isDeletable) {
+    return {
+      ok: false,
+      message: "Chỉ có thể xóa đơn Đã giao hoặc Đã hủy/Hết hạn.",
+    };
+  }
+
+  const { error } = await db.from("cart_orders").delete().eq("id", orderId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể xóa đơn hàng (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    message: `Đã xóa đơn ${existing.payment_code} khỏi danh sách.`,
+  };
+}
+
+export async function deleteChatbotThreadAction(sessionId: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const cleanSession = sessionId.trim();
+  if (cleanSession.length < 8 || cleanSession.length > 80) {
+    return { ok: false, message: "Mã phiên chat không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền xóa hộp thư." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db
+    .from("support_messages")
+    .delete()
+    .eq("session_id", cleanSession)
+    .is("order_id", null);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể xóa cuộc trò chuyện (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return { ok: true, message: "Đã xóa cuộc trò chuyện Chatbot ngoài lề." };
+}
+
+export async function toggleMaintenanceModeAction(params: {
+  enabled: boolean;
+  message?: string | null;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string | null;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền đổi trạng thái web." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const nowIso = new Date().toISOString();
+  const cleanMsg = params.message?.trim().slice(0, 500) || null;
+
+  const { error } = await db.from("studio_admin_stats").upsert(
+    {
+      id: 1,
+      maintenance_mode: Boolean(params.enabled),
+      maintenance_message: cleanMsg,
+      updated_at: nowIso,
+    },
+    { onConflict: "id" },
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật trạng thái bảo trì (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    maintenanceMode: Boolean(params.enabled),
+    maintenanceMessage: cleanMsg,
+    message: params.enabled
+      ? "Đã BẬT chế độ Bảo trì web — Khách truy cập sẽ thấy trang tạm ngưng dịch vụ!"
+      : "Đã TẮT chế độ bảo trì — Website đã hoạt động bình thường trở lại!",
+  };
+}
+
+const ALLOWED_ASSIGNEES = new Set(["Hữu", "Cường", "Khánh"]);
+
+export async function updateOrderAssignmentAction(params: {
+  orderId: string;
+  assignedTo: string | null;
+  internalNote: string | null;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  assignedTo?: string | null;
+  internalNote?: string | null;
+}> {
+  if (!z.string().uuid().safeParse(params.orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const rawAssignee = params.assignedTo?.trim() || null;
+  if (rawAssignee && !ALLOWED_ASSIGNEES.has(rawAssignee)) {
+    return { ok: false, message: "Người phụ trách không hợp lệ." };
+  }
+
+  const cleanNote = params.internalNote?.trim().slice(0, 2000) || null;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền cập nhật phân công." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db
+    .from("cart_orders")
+    .update({
+      assigned_to: rawAssignee,
+      internal_note: cleanNote,
+    })
+    .eq("id", params.orderId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể lưu phân công (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    assignedTo: rawAssignee,
+    internalNote: cleanNote,
+    message: rawAssignee
+      ? `Đã phân công đơn cho ${rawAssignee} & lưu ghi chú nội bộ!`
+      : "Đã lưu cập nhật phân công & ghi chú nội bộ!",
   };
 }

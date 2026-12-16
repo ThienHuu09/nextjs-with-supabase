@@ -9,8 +9,13 @@ export async function GET(request: NextRequest) {
   const token_hash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
   const rawNext = searchParams.get("next") ?? "/don-hang";
-  // Only allow safe relative redirects
-  const next = rawNext.startsWith("/") ? rawNext : "/don-hang";
+  // Only allow safe relative redirects (block //evil.com and /\evil.com)
+  const next =
+    rawNext.startsWith("/") &&
+    !rawNext.startsWith("//") &&
+    !rawNext.startsWith("/\\")
+      ? rawNext
+      : "/don-hang";
 
   const supabase = await createClient();
 

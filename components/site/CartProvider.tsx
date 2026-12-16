@@ -13,6 +13,7 @@ import type { CartItem } from "@/lib/types";
 
 export interface ActivePaymentInfo {
   paymentCode: string;
+  publicToken?: string;
   totalVnd: number;
   qrUrl: string;
   bank: string;

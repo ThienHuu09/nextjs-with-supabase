@@ -18,15 +18,20 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { createCartOrderAction } from "@/app/actions";
+import {
+  createCartOrderAction,
+  notifyCustomerTransferredAction,
+} from "@/app/actions";
 import { formatVnd } from "@/lib/format";
 import { useDeviceType } from "@/lib/hooks/useDeviceType";
 import { createClient } from "@/lib/supabase/client";
+import type { OrderAttachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { computeCartItemUnitPrice, useCart } from "./CartProvider";
+import { FileAttachmentPicker } from "./FileAttachmentPicker";
 
 export function CartDrawer() {
   const {
@@ -49,12 +54,15 @@ export function CartDrawer() {
   const [contact, setContact] = useState("");
   const [details, setDetails] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [attachments, setAttachments] = useState<OrderAttachment[]>([]);
   const [website, setWebsite] = useState("");
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  const [transferNotified, setTransferNotified] = useState(false);
+  const [notifyingTransfer, setNotifyingTransfer] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   // Prefill logged-in customer details
@@ -81,6 +89,13 @@ export function CartDrawer() {
       }
     });
   }, [isOpen]);
+
+  // Reset QR confirmation state whenever a different order's QR is opened
+  useEffect(() => {
+    setPaymentConfirmed(false);
+    setTransferNotified(false);
+    setErrorMessage(null);
+  }, [activePayment?.paymentCode]);
 
   // Poll SePay payment status every 3s while QR is open
   useEffect(() => {
@@ -132,6 +147,7 @@ export function CartDrawer() {
         details,
         deadline,
         website,
+        attachments,
         items: items.map((item) => ({
           serviceId: item.serviceId,
           addonIds: item.addonIds,
@@ -148,8 +164,11 @@ export function CartDrawer() {
       }
 
       setPaymentConfirmed(false);
+      setTransferNotified(false);
+      setAttachments([]);
       setActivePayment({
         paymentCode: result.paymentCode,
+        publicToken: result.publicToken,
         totalVnd: result.totalVnd ?? totalVnd,
         qrUrl: result.qrUrl,
         bank: result.bank ?? "VPBank",
@@ -308,10 +327,52 @@ export function CartDrawer() {
                       <div className="flex items-center justify-center gap-2 rounded-2xl border border-[var(--brand-a4)]/35 bg-[rgba(169,155,255,0.1)] px-4 py-3 text-xs font-semibold text-[var(--brand-a4)]">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         <span>
-                          Đang chờ chuyển khoản... Hệ thống tự động xác nhận sau
-                          vài giây.
+                          Đang chờ chuyển khoản... Màn hình tự động cập nhật ngay
+                          khi nhóm xác nhận.
                         </span>
                       </div>
+
+                      {activePayment.publicToken && (
+                        <div className="space-y-2.5 rounded-2xl border border-[var(--brand-a4)]/40 bg-[rgba(169,155,255,0.12)] p-3.5 text-xs">
+                          <p className="leading-relaxed text-white">
+                            Vui lòng <strong>lưu lại trang theo dõi</strong> và
+                            kiểm tra web thường xuyên để biết tiến độ đơn hàng.
+                            Chúng mình cập nhật trực tiếp tại đây, không nhắn
+                            tin từng bước.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopy(
+                                  "track",
+                                  `${window.location.origin}/don-hang/${activePayment.publicToken}`,
+                                )
+                              }
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--brand-a4)] px-3 py-1.5 font-bold text-[var(--brand-ink)] hover:bg-white"
+                            >
+                              {copiedField === "track" ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Đã sao chép link</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5" />
+                                  <span>Sao chép link theo dõi</span>
+                                </>
+                              )}
+                            </button>
+                            <Link
+                              href={`/don-hang/${activePayment.publicToken}`}
+                              onClick={closeCart}
+                              className="inline-flex min-h-[36px] items-center rounded-xl border border-[var(--brand-line)] bg-white/[0.06] px-3 py-1.5 font-semibold text-white hover:bg-white/10"
+                            >
+                              Mở trang tiến độ →
+                            </Link>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="mx-auto w-fit overflow-hidden rounded-3xl border border-white/15 bg-white p-3 shadow-xl">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -396,13 +457,68 @@ export function CartDrawer() {
                         </div>
                       </div>
 
-                      <p className="text-center text-xs leading-relaxed text-[var(--brand-mu)]">
-                        Giữ nguyên nội dung chuyển khoản{" "}
-                        <strong className="text-white">
-                          {activePayment.paymentCode}
-                        </strong>{" "}
-                        để SePay tự động xác nhận đơn hàng.
-                      </p>
+                      <div className="space-y-2.5">
+                        {errorMessage && (
+                          <div className="rounded-2xl border border-red-400/40 bg-red-500/15 px-3.5 py-2.5 text-xs font-medium text-red-100">
+                            {errorMessage}
+                          </div>
+                        )}
+                        {transferNotified ? (
+                          <div className="flex items-start gap-2 rounded-2xl border border-sky-400/40 bg-sky-500/15 p-3.5 text-xs leading-relaxed text-sky-100">
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+                            <span>
+                              Đã gửi thông báo tới nhóm kiểm tra! Giữ nguyên màn
+                              hình này — hệ thống sẽ tự động chuyển sang{" "}
+                              <strong>Đã thanh toán</strong> ngay khi nhóm xác
+                              nhận.
+                            </span>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            disabled={notifyingTransfer}
+                            onClick={async () => {
+                              setNotifyingTransfer(true);
+                              setErrorMessage(null);
+                              const res = await notifyCustomerTransferredAction(
+                                {
+                                  paymentCode: activePayment.paymentCode,
+                                  totalVnd: activePayment.totalVnd,
+                                  customerName,
+                                  contact,
+                                },
+                              );
+                              setNotifyingTransfer(false);
+                              if (!res.ok) {
+                                setErrorMessage(res.message);
+                                return;
+                              }
+                              setTransferNotified(true);
+                            }}
+                            className="min-h-[48px] w-full rounded-2xl bg-emerald-400 text-sm font-extrabold text-[#070A1A] shadow-[0_10px_28px_-10px_rgba(52,211,153,0.7)] hover:bg-emerald-300 disabled:opacity-60"
+                          >
+                            {notifyingTransfer ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <span>Đang báo nhóm kiểm tra...</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="h-4 w-4" />
+                                <span>Tôi đã chuyển khoản xong</span>
+                              </>
+                            )}
+                          </Button>
+                        )}
+
+                        <p className="text-center text-xs leading-relaxed text-[var(--brand-mu)]">
+                          Giữ nguyên nội dung chuyển khoản{" "}
+                          <strong className="text-white">
+                            {activePayment.paymentCode}
+                          </strong>{" "}
+                          rồi bấm nút trên để nhóm xác nhận ngay.
+                        </p>
+                      </div>
 
                       <Button
                         type="button"
@@ -601,6 +717,17 @@ export function CartDrawer() {
                         onChange={(e) => setDetails(e.target.value)}
                         placeholder="Chủ đề slide, số lượng slide, link Google Docs/Drive..."
                         className="w-full rounded-xl border border-[var(--brand-line)] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder:text-[var(--brand-mu)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--brand-a4)]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-white">
+                        File tài liệu đính kèm (Ảnh, PDF, Word, Excel, PPTX...)
+                      </Label>
+                      <FileAttachmentPicker
+                        files={attachments}
+                        onChange={setAttachments}
+                        compact
                       />
                     </div>
 

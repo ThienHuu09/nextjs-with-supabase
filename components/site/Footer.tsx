@@ -3,7 +3,7 @@ import { AnonymousFeedbackForm } from "@/components/site/AnonymousFeedbackForm";
 
 export function Footer() {
   return (
-    <footer className="border-t border-[var(--brand-line)] py-10 text-sm text-[var(--brand-mu)]">
+    <footer className="border-t border-[var(--brand-line)] pb-28 pt-10 text-sm text-[var(--brand-mu)] sm:pb-24">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className="flex flex-col items-center justify-between gap-4 text-center sm:flex-row sm:text-left">
           <div>

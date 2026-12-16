@@ -17,7 +17,7 @@ import {
 import { submitRequestAction, type SubmitRequestState } from "@/app/actions";
 import { computeEstimatedPrice, formatVnd } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import type { ServiceWithAddons } from "@/lib/types";
+import type { OrderAttachment, ServiceWithAddons } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCart } from "./CartProvider";
 import { ScrollReveal, TiltCard } from "./Effects";
+import { FileAttachmentPicker } from "./FileAttachmentPicker";
 
 const initialState: SubmitRequestState = { status: "idle" };
 
@@ -46,13 +47,15 @@ export function ServicesAndRequestClient({
   );
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
-  // Form state for #gui-yeu-cau (quote services or direct custom request)
-  const defaultQuoteOrFirst =
-    services.find((s) => s.price_type === "quote")?.id ?? services[0]?.id ?? "";
+  // Form state for #gui-yeu-cau: ONLY quote-based services (Poster, CAD 3D) to avoid confusion with fixed Cart packages
+  const quoteServices = services.filter((s) => s.price_type === "quote");
+  const formServices = quoteServices.length > 0 ? quoteServices : services;
+  const defaultQuoteOrFirst = formServices[0]?.id ?? "";
   const [selectedServiceId, setSelectedServiceId] =
     useState<string>(defaultQuoteOrFirst);
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [isRush, setIsRush] = useState(false);
+  const [quoteFiles, setQuoteFiles] = useState<OrderAttachment[]>([]);
   const [showSuccessBanner, setShowSuccessBanner] = useState(false);
   const [defaultCustomerName, setDefaultCustomerName] = useState("");
   const [defaultContact, setDefaultContact] = useState("");
@@ -89,7 +92,7 @@ export function ServicesAndRequestClient({
   }, []);
 
   const selectedService =
-    services.find((s) => s.id === selectedServiceId) ?? services[0];
+    formServices.find((s) => s.id === selectedServiceId) ?? formServices[0];
 
   const getCardConfig = (serviceId: string): CardConfig =>
     cardConfigs[serviceId] ?? { addonIds: [], isRush: false };
@@ -169,6 +172,7 @@ export function ServicesAndRequestClient({
       setSelectedServiceId(defaultQuoteOrFirst);
       setSelectedAddonIds([]);
       setIsRush(false);
+      setQuoteFiles([]);
       setShowSuccessBanner(true);
     } else if (state.status === "error") {
       setShowSuccessBanner(false);
@@ -223,7 +227,7 @@ export function ServicesAndRequestClient({
                     className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[var(--brand-a4)]/50 bg-[rgba(169,155,255,0.14)] px-4 text-xs font-bold text-[var(--brand-a4)] transition-colors hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    <span>Mở giỏ hàng ({itemCount} gói)</span>
+                    <span>{`Mở giỏ hàng (${itemCount} gói)`}</span>
                   </button>
                 )}
               </div>
@@ -375,41 +379,30 @@ export function ServicesAndRequestClient({
                         </div>
                       </div>
 
-                      <div className="mt-6 flex flex-col gap-2 pt-2">
+                      <div className="mt-6 pt-2">
                         {isFixed ? (
-                          <>
-                            <Button
-                              type="button"
-                              onClick={() => handleAddToCart(service)}
-                              className={cn(
-                                "min-h-[48px] w-full rounded-2xl text-sm font-bold transition-all",
-                                isJustAdded
-                                  ? "bg-emerald-400 text-[#070A1A] hover:bg-emerald-300"
-                                  : "bg-gradient-to-r from-[var(--brand-a1)] to-[var(--brand-a2)] text-white shadow-[0_8px_24px_-8px_var(--brand-glow)] hover:brightness-110",
-                              )}
-                            >
-                              {isJustAdded ? (
-                                <>
-                                  <Check className="h-4 w-4" />
-                                  <span>Đã thêm vào giỏ!</span>
-                                </>
-                              ) : (
-                                <>
-                                  <ShoppingBag className="h-4 w-4" />
-                                  <span>Thêm vào giỏ hàng</span>
-                                </>
-                              )}
-                            </Button>
-                            {isJustAdded && (
-                              <button
-                                type="button"
-                                onClick={openCart}
-                                className="text-center text-xs font-semibold text-[var(--brand-a4)] underline underline-offset-4 hover:text-white"
-                              >
-                                Mở giỏ hàng &amp; quét QR ngay →
-                              </button>
+                          <Button
+                            type="button"
+                            onClick={() => handleAddToCart(service)}
+                            className={cn(
+                              "min-h-[48px] w-full rounded-2xl text-sm font-bold transition-all",
+                              isJustAdded
+                                ? "bg-emerald-400 text-[#070A1A] hover:bg-emerald-300"
+                                : "bg-gradient-to-r from-[var(--brand-a1)] to-[var(--brand-a2)] text-white shadow-[0_8px_24px_-8px_var(--brand-glow)] hover:brightness-110",
                             )}
-                          </>
+                          >
+                            {isJustAdded ? (
+                              <>
+                                <Check className="h-4 w-4" />
+                                <span>Đã thêm vào giỏ!</span>
+                              </>
+                            ) : (
+                              <>
+                                <ShoppingBag className="h-4 w-4" />
+                                <span>Thêm vào giỏ hàng</span>
+                              </>
+                            )}
+                          </Button>
                         ) : (
                           <Button
                             type="button"
@@ -472,11 +465,12 @@ export function ServicesAndRequestClient({
                 Báo giá &amp; Tư vấn riêng
               </span>
               <h2 className="mt-3 font-display text-3xl font-extrabold text-[var(--brand-tx)] sm:text-5xl">
-                Gửi yêu cầu
+                Yêu cầu báo giá
               </h2>
               <p className="mx-auto mt-3 max-w-xl text-sm text-[var(--brand-mu)] sm:text-base">
-                Dùng cho Poster, Bản vẽ CAD 3D hoặc khi bạn cần trao đổi trước
-                khi thanh toán. Nhóm sẽ phản hồi qua Zalo, Instagram hoặc Email.
+                Dành riêng cho <strong>Poster</strong> và{" "}
+                <strong>Bản vẽ CAD 3D</strong> (các gói Slide có giá sẵn vui
+                lòng bấm <strong>Thêm vào giỏ hàng</strong> ở bảng giá phía trên).
               </p>
             </div>
           </ScrollReveal>
@@ -594,7 +588,7 @@ export function ServicesAndRequestClient({
                     required
                     className="h-12 w-full rounded-xl border border-[var(--brand-line)] bg-[#110F33] px-4 text-base text-white focus:outline-none focus:ring-2 focus:ring-[var(--brand-a4)]"
                   >
-                    {services.map((svc) => (
+                    {formServices.map((svc) => (
                       <option
                         key={svc.id}
                         value={svc.id}
@@ -719,6 +713,21 @@ export function ServicesAndRequestClient({
                       {state.fieldErrors.details}
                     </p>
                   )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold text-white">
+                    Đính kèm file tham khảo (không bắt buộc)
+                  </Label>
+                  <FileAttachmentPicker
+                    files={quoteFiles}
+                    onChange={setQuoteFiles}
+                  />
+                  <input
+                    type="hidden"
+                    name="attachment_urls"
+                    value={JSON.stringify(quoteFiles)}
+                  />
                 </div>
 
                 <div className="space-y-2">

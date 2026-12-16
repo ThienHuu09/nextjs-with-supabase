@@ -3,6 +3,7 @@ import { Be_Vietnam_Pro, Bricolage_Grotesque } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { CartDrawer } from "@/components/site/CartDrawer";
 import { CartProvider } from "@/components/site/CartProvider";
+import { FloatingChatButton } from "@/components/site/FloatingChatButton";
 import "./globals.css";
 
 const defaultUrl = process.env.VERCEL_URL
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
   title: "Slide & Design Studio | Làm slide gọn gàng, đẹp mắt, giao đúng hẹn",
   description:
-    "Dịch vụ thiết kế slide thuyết trình, poster và bản vẽ CAD 3D chuyên nghiệp từ nhóm 3 sinh viên AI & Robotics. Bảo hành chỉnh sửa 24h.",
+    "Dịch vụ thiết kế slide thuyết trình, poster và bản vẽ CAD 3D chuyên nghiệp từ nhóm 3 học sinh AI & Robotics. Bảo hành chỉnh sửa 24h.",
 };
 
 const beVietnamPro = Be_Vietnam_Pro({
@@ -49,6 +50,7 @@ export default function RootLayout({
           <CartProvider>
             {children}
             <CartDrawer />
+            <FloatingChatButton />
           </CartProvider>
         </ThemeProvider>
       </body>
