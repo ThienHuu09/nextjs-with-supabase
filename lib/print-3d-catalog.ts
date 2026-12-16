@@ -25,6 +25,10 @@ export interface Catalog3dModel {
   estimatedWeightGrams: number;
   dimensionsMm: { x: number; y: number; z: number };
   popularity: number;
+  likesCount: number;
+  downloadsCount: number;
+  authorName: string;
+  imageUrl: string;
   accentGradient: string;
   emoji: string;
   externalUrl: string;
@@ -111,6 +115,10 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 85,
     dimensionsMm: { x: 220, y: 145, z: 42 },
     popularity: 99,
+    likesCount: 14200,
+    downloadsCount: 8940,
+    authorName: "CinderWing3D",
+    imageUrl: "/models-3d/crystal-dragon.jpg",
     accentGradient: "from-emerald-500/30 via-teal-500/20 to-indigo-500/30",
     emoji: "🐉",
     externalUrl:
@@ -128,6 +136,10 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 28,
     dimensionsMm: { x: 92, y: 92, z: 32 },
     popularity: 96,
+    likesCount: 36400,
+    downloadsCount: 21500,
+    authorName: "McGybeer",
+    imageUrl: "/models-3d/octopus.jpg",
     accentGradient: "from-sky-500/30 via-cyan-500/20 to-blue-500/30",
     emoji: "🐙",
     externalUrl:
@@ -145,6 +157,10 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 32,
     dimensionsMm: { x: 110, y: 68, z: 12 },
     popularity: 95,
+    likesCount: 9850,
+    downloadsCount: 6120,
+    authorName: "MakerLab",
+    imageUrl: "/models-3d/phone-stand.jpg",
     accentGradient: "from-indigo-500/30 via-violet-500/20 to-purple-500/30",
     emoji: "📱",
     externalUrl:
@@ -162,6 +178,10 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 38,
     dimensionsMm: { x: 52, y: 52, z: 52 },
     popularity: 92,
+    likesCount: 7420,
+    downloadsCount: 4310,
+    authorName: "BIU3D",
+    imageUrl: "/models-3d/gear-cube.jpg",
     accentGradient: "from-amber-500/30 via-orange-500/20 to-rose-500/30",
     emoji: "⚙️",
     externalUrl:
@@ -179,6 +199,10 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 12,
     dimensionsMm: { x: 65, y: 24, z: 4.5 },
     popularity: 94,
+    likesCount: 640,
+    downloadsCount: 410,
+    authorName: "3D&Slide Studio",
+    imageUrl: "/models-3d/custom-keychain.jpg",
     accentGradient: "from-violet-500/35 via-fuchsia-500/20 to-indigo-500/30",
     emoji: "🔑",
     externalUrl: "/in-3d?service=design_3d",
@@ -195,6 +219,10 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 72,
     dimensionsMm: { x: 105, y: 105, z: 185 },
     popularity: 90,
+    likesCount: 18300,
+    downloadsCount: 11200,
+    authorName: "Clockspring",
+    imageUrl: "/models-3d/spiral-vase.jpg",
     accentGradient: "from-pink-500/30 via-rose-500/20 to-amber-500/30",
     emoji: "🏺",
     externalUrl:
@@ -212,6 +240,10 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 54,
     dimensionsMm: { x: 126, y: 84, z: 36 },
     popularity: 91,
+    likesCount: 11600,
+    downloadsCount: 7850,
+    authorName: "ZackFreedman",
+    imageUrl: "/models-3d/gridfinity-tray.jpg",
     accentGradient: "from-emerald-500/25 via-sky-500/20 to-indigo-500/30",
     emoji: "🗂️",
     externalUrl:
@@ -219,7 +251,7 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
   },
   {
     id: "tv-bulbasaur-planter",
-    title: "Chậu trồng sen đá hình thú Low-Poly",
+    title: "Chậu trồng sen đá hình học Low-Poly",
     englishQuery: "low poly planter pot",
     description:
       "Chậu cây mini có lỗ thoát nước bên dưới, in PETG chịu ẩm tốt, thích hợp trồng xương rồng & sen đá để bàn.",
@@ -229,10 +261,55 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 64,
     dimensionsMm: { x: 110, y: 95, z: 85 },
     popularity: 89,
+    likesCount: 24700,
+    downloadsCount: 14900,
+    authorName: "cruzher",
+    imageUrl: "/models-3d/planter-pot.jpg",
     accentGradient: "from-green-500/30 via-emerald-500/20 to-lime-500/25",
     emoji: "🪴",
     externalUrl:
       "https://www.thingiverse.com/search?q=low+poly+planter&type=things",
+  },
+  {
+    id: "studio-robotics-bracket",
+    title: "Gá cảm biến / Giá đỡ mạch Robotics STEM",
+    englishQuery: "robotics sensor bracket",
+    description:
+      "Chi tiết gá cảm biến siêu âm, servo MG996R hoặc hộp bảo vệ pin/mạch cho đội thi Robotics & đồ án kỹ thuật.",
+    source: "studio",
+    category: "dung-cu",
+    recommendedMaterial: "abs",
+    estimatedWeightGrams: 35,
+    dimensionsMm: { x: 85, y: 55, z: 28 },
+    popularity: 87,
+    likesCount: 480,
+    downloadsCount: 315,
+    authorName: "3D&Slide Studio",
+    imageUrl: "/models-3d/robotics-bracket.jpg",
+    accentGradient: "from-violet-500/30 via-indigo-500/25 to-sky-500/30",
+    emoji: "🤖",
+    externalUrl: "/in-3d?service=design_3d",
+  },
+  {
+    id: "mw-moon-lamp-shade",
+    title: "Đèn mặt trăng Lithophane 3D để bàn",
+    englishQuery: "moon lamp 3d print",
+    description:
+      "Bề mặt địa hình mặt trăng chân thực, đặt lên đèn LED tạo ánh sáng ấm áp cực chill cho góc phòng.",
+    source: "makerworld",
+    category: "trang-tri",
+    recommendedMaterial: "pla",
+    estimatedWeightGrams: 110,
+    dimensionsMm: { x: 140, y: 140, z: 140 },
+    popularity: 93,
+    likesCount: 16800,
+    downloadsCount: 9420,
+    authorName: "AHDesign",
+    imageUrl: "/models-3d/moon-lamp.jpg",
+    accentGradient: "from-amber-400/30 via-yellow-500/20 to-indigo-500/30",
+    emoji: "🌕",
+    externalUrl:
+      "https://makerworld.com/en/search/models?keyword=moon%20lamp",
   },
   {
     id: "tv-headphone-hanger",
@@ -246,6 +323,10 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 46,
     dimensionsMm: { x: 95, y: 45, z: 88 },
     popularity: 88,
+    likesCount: 15200,
+    downloadsCount: 9800,
+    authorName: "Filboyt",
+    imageUrl: "/models-3d/phone-stand.jpg",
     accentGradient: "from-blue-500/30 via-indigo-500/20 to-purple-500/30",
     emoji: "🎧",
     externalUrl:
@@ -263,26 +344,14 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 18,
     dimensionsMm: { x: 75, y: 22, z: 16 },
     popularity: 86,
+    likesCount: 5400,
+    downloadsCount: 3600,
+    authorName: "Home-Admin",
+    imageUrl: "/models-3d/gridfinity-tray.jpg",
     accentGradient: "from-cyan-500/30 via-blue-500/20 to-violet-500/25",
     emoji: "🔌",
     externalUrl:
       "https://makerworld.com/en/search/models?keyword=desk%20cable%20clip",
-  },
-  {
-    id: "studio-robotics-bracket",
-    title: "Gá cảm biến / Giá đỡ mạch Robotics STEM",
-    englishQuery: "robotics sensor bracket",
-    description:
-      "Chi tiết gá cảm biến siêu âm, servo MG996R hoặc hộp bảo vệ pin/mạch cho đội thi Robotics & đồ án kỹ thuật.",
-    source: "studio",
-    category: "dung-cu",
-    recommendedMaterial: "abs",
-    estimatedWeightGrams: 35,
-    dimensionsMm: { x: 85, y: 55, z: 28 },
-    popularity: 87,
-    accentGradient: "from-violet-500/30 via-indigo-500/25 to-sky-500/30",
-    emoji: "🤖",
-    externalUrl: "/in-3d?service=design_3d",
   },
   {
     id: "mw-airpods-tpu-case",
@@ -296,44 +365,14 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 22,
     dimensionsMm: { x: 64, y: 50, z: 26 },
     popularity: 85,
+    likesCount: 3890,
+    downloadsCount: 2450,
+    authorName: "Ligurio",
+    imageUrl: "/models-3d/custom-keychain.jpg",
     accentGradient: "from-fuchsia-500/30 via-purple-500/20 to-indigo-500/30",
     emoji: "🛡️",
     externalUrl:
       "https://makerworld.com/en/search/models?keyword=tpu%20protective%20case",
-  },
-  {
-    id: "tv-sd-usb-holder",
-    title: "Khay cắm USB, thẻ SD & microSD để bàn",
-    englishQuery: "usb sd card holder",
-    description:
-      "Đựng gọn 6 USB, 4 thẻ SD và 6 thẻ microSD trong 1 khối nhỏ gọn, không lo thất lạc thẻ nhớ.",
-    source: "thingiverse",
-    category: "hop-khay",
-    recommendedMaterial: "pla",
-    estimatedWeightGrams: 34,
-    dimensionsMm: { x: 102, y: 58, z: 18 },
-    popularity: 84,
-    accentGradient: "from-teal-500/30 via-emerald-500/20 to-sky-500/25",
-    emoji: "💾",
-    externalUrl:
-      "https://www.thingiverse.com/search?q=usb+sd+card+holder&type=things",
-  },
-  {
-    id: "mw-moon-lamp-shade",
-    title: "Chụp đèn mặt trăng Lithophane 3D",
-    englishQuery: "moon lamp 3d print",
-    description:
-      "Bề mặt địa hình mặt trăng chân thực, đặt lên đèn LED tạo ánh sáng ấm áp cực chill cho góc phòng.",
-    source: "makerworld",
-    category: "trang-tri",
-    recommendedMaterial: "pla",
-    estimatedWeightGrams: 110,
-    dimensionsMm: { x: 140, y: 140, z: 140 },
-    popularity: 93,
-    accentGradient: "from-amber-400/30 via-yellow-500/20 to-indigo-500/30",
-    emoji: "🌕",
-    externalUrl:
-      "https://makerworld.com/en/search/models?keyword=moon%20lamp",
   },
   {
     id: "tv-screwdriver-rack",
@@ -347,26 +386,13 @@ export const CATALOG_3D_MODELS: Catalog3dModel[] = [
     estimatedWeightGrams: 68,
     dimensionsMm: { x: 160, y: 72, z: 65 },
     popularity: 83,
+    likesCount: 12100,
+    downloadsCount: 7300,
+    authorName: "droftarts",
+    imageUrl: "/models-3d/robotics-bracket.jpg",
     accentGradient: "from-orange-500/30 via-amber-500/20 to-slate-500/30",
     emoji: "🔧",
     externalUrl:
       "https://www.thingiverse.com/search?q=screwdriver+holder&type=things",
-  },
-  {
-    id: "mw-wall-key-hook",
-    title: "Móc treo chìa khoá dán tường tối giản",
-    englishQuery: "wall key holder hook",
-    description:
-      "Thiết kế 4 móc treo chắc chắn dán tường cửa ra vào, chịu lực tốt với nhựa PETG.",
-    source: "makerworld",
-    category: "nha-cua",
-    recommendedMaterial: "petg",
-    estimatedWeightGrams: 29,
-    dimensionsMm: { x: 135, y: 32, z: 24 },
-    popularity: 82,
-    accentGradient: "from-sky-500/30 via-indigo-500/20 to-slate-500/30",
-    emoji: "🏠",
-    externalUrl:
-      "https://makerworld.com/en/search/models?keyword=wall%20key%20holder",
   },
 ];

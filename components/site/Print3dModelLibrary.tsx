@@ -1,19 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowDownToLine,
   ArrowUpRight,
   Box,
   ExternalLink,
+  Heart,
+  Loader2,
   Search,
   SlidersHorizontal,
-  Sparkles,
 } from "lucide-react";
 import { formatVnd } from "@/lib/format";
-import {
-  computePrint3dUnitPriceVnd,
-  PRINT_3D_MATERIAL_MAP,
-} from "@/lib/print-3d";
+import { computePrint3dUnitPriceVnd } from "@/lib/print-3d";
 import {
   CATALOG_3D_MODELS,
   getMakerWorldSearchUrl,
@@ -25,7 +24,6 @@ import {
   type Model3dSource,
 } from "@/lib/print-3d-catalog";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 
 type SortOption = "relevant" | "popular" | "price_asc" | "price_desc";
 
@@ -36,29 +34,33 @@ function normalizeVi(text: string): string {
     .replace(/[\u0300-\u036f]/g, "");
 }
 
+function formatCompactCount(n: number): string {
+  if (n >= 1000) {
+    const k = n / 1000;
+    return k >= 10 ? `${Math.round(k)}k` : `${k.toFixed(1)}k`;
+  }
+  return String(n);
+}
+
 function getSourceMeta(source: Model3dSource): {
   label: string;
-  dotColor: string;
-  pillClass: string;
+  badgeClass: string;
 } {
   if (source === "thingiverse") {
     return {
       label: "Thingiverse",
-      dotColor: "#38BDF8",
-      pillClass: "border-sky-400/35 bg-sky-500/15 text-sky-200",
+      badgeClass: "bg-[#1B74E4] text-white shadow-sm",
     };
   }
   if (source === "makerworld") {
     return {
       label: "MakerWorld",
-      dotColor: "#22C55E",
-      pillClass: "border-emerald-400/35 bg-emerald-500/15 text-emerald-200",
+      badgeClass: "bg-[#00A859] text-white shadow-sm",
     };
   }
   return {
     label: "3D&Slide Studio",
-    dotColor: "#A99BFF",
-    pillClass: "border-[var(--brand-a4)]/40 bg-[var(--brand-a4)]/15 text-[var(--brand-a4)]",
+    badgeClass: "bg-[#6D5DF6] text-white shadow-sm",
   };
 }
 
@@ -68,6 +70,7 @@ export function Print3dModelLibrary({
   onSelectModelForPrint: (model: Catalog3dModel) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<"all" | Model3dSource>(
     "all",
   );
@@ -75,24 +78,61 @@ export function Print3dModelLibrary({
     "all",
   );
   const [sortBy, setSortBy] = useState<SortOption>("relevant");
+  const [models, setModels] = useState<Catalog3dModel[]>(CATALOG_3D_MODELS);
+  const [loadingLive, setLoadingLive] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  // Fetch Admin-uploaded models + optional live Thingiverse API results
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      setLoadingLive(true);
+      try {
+        const params = new URLSearchParams();
+        if (debouncedQuery) params.set("q", debouncedQuery);
+        params.set("source", sourceFilter);
+        params.set("sort", sortBy);
+        const res = await fetch(`/api/models-3d?${params.toString()}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as { models?: Catalog3dModel[] };
+        if (!cancelled && Array.isArray(json.models) && json.models.length > 0) {
+          setModels(json.models);
+        }
+      } catch {
+        // Keep fallback catalog silently
+      } finally {
+        if (!cancelled) setLoadingLive(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery, sourceFilter, sortBy]);
 
   const filteredModels = useMemo(() => {
     const qNorm = normalizeVi(query.trim());
 
-    const list = CATALOG_3D_MODELS.filter((m) => {
+    const list = models.filter((m) => {
       if (sourceFilter !== "all" && m.source !== sourceFilter) return false;
       if (categoryFilter !== "all" && m.category !== categoryFilter) {
         return false;
       }
       if (!qNorm) return true;
       const haystack = normalizeVi(
-        `${m.title} ${m.englishQuery} ${m.description} ${m.category}`,
+        `${m.title} ${m.englishQuery} ${m.description} ${m.authorName} ${m.category}`,
       );
       return haystack.includes(qNorm);
     });
 
     return [...list].sort((a, b) => {
-      if (sortBy === "popular") return b.popularity - a.popularity;
+      if (sortBy === "popular") return (b.likesCount || b.popularity) - (a.likesCount || a.popularity);
       if (sortBy === "price_asc") {
         const pa = computePrint3dUnitPriceVnd(
           a.recommendedMaterial,
@@ -115,7 +155,6 @@ export function Print3dModelLibrary({
         );
         return pb - pa;
       }
-      // relevant: prioritize title match then popularity
       if (qNorm) {
         const aTitle = normalizeVi(a.title).includes(qNorm) ? 1 : 0;
         const bTitle = normalizeVi(b.title).includes(qNorm) ? 1 : 0;
@@ -123,13 +162,13 @@ export function Print3dModelLibrary({
       }
       return b.popularity - a.popularity;
     });
-  }, [query, sourceFilter, categoryFilter, sortBy]);
+  }, [models, query, sourceFilter, categoryFilter, sortBy]);
 
   const trimmedQuery = query.trim();
 
   return (
     <section id="kho-mau-3d" className="mt-14 space-y-5">
-      {/* Dark Hero Banner matching reference screenshot */}
+      {/* Hero Banner */}
       <div className="relative overflow-hidden rounded-3xl border border-[var(--brand-line)] bg-[radial-gradient(circle_at_80%_20%,rgba(124,108,255,0.34),transparent_48%),radial-gradient(circle_at_15%_85%,rgba(56,189,248,0.22),transparent_45%),#09081E] p-6 sm:p-9">
         <div className="relative z-10 max-w-2xl">
           <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.07] px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white/90">
@@ -140,13 +179,13 @@ export function Print3dModelLibrary({
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-[var(--brand-mu)] sm:text-base">
             Hàng nghìn mẫu từ <strong className="text-white">Thingiverse</strong>{" "}
-            và <strong className="text-white">MakerWorld</strong>, tìm nhanh
+            và <strong className="text-white">MakerWorld</strong>, xem ảnh mẫu
             ngay tại đây. Thấy mẫu ưng ý thì bấm{" "}
             <strong className="text-[var(--brand-a4)]">Đặt in luôn</strong> hoặc
-            tải file STL về kéo lên khung trên!
+            tải file gốc về kéo lên khung trên!
           </p>
 
-          {/* Search input */}
+          {/* Search Bar + Quick External Search */}
           <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--brand-mu)]" />
@@ -166,7 +205,7 @@ export function Print3dModelLibrary({
                 className="inline-flex h-12 items-center gap-1.5 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-4 text-xs font-extrabold text-emerald-200 transition-colors hover:bg-emerald-500/25"
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                <span>Tìm trên MakerWorld</span>
+                <span>MakerWorld</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
               <a
@@ -176,7 +215,7 @@ export function Print3dModelLibrary({
                 className="inline-flex h-12 items-center gap-1.5 rounded-2xl border border-sky-400/40 bg-sky-500/15 px-4 text-xs font-extrabold text-sky-200 transition-colors hover:bg-sky-500/25"
               >
                 <span className="h-2 w-2 rounded-full bg-sky-400" />
-                <span>Tìm trên Thingiverse</span>
+                <span>Thingiverse</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             </div>
@@ -184,7 +223,7 @@ export function Print3dModelLibrary({
         </div>
       </div>
 
-      {/* Filter Bar (Source + Category + Sort) */}
+      {/* Filter Bar */}
       <div className="glass-surface space-y-3.5 rounded-3xl p-4 sm:p-5">
         {/* Row 1: Sources */}
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--brand-line)] pb-3.5">
@@ -257,22 +296,25 @@ export function Print3dModelLibrary({
               <option value="price_desc">Giá in ước tính: Cao → Thấp</option>
             </select>
           </div>
-          <span className="text-[var(--brand-mu)]">
-            Hiển thị <strong className="text-white">{filteredModels.length}</strong>{" "}
-            mẫu gợi ý
+          <span className="inline-flex items-center gap-1.5 text-[var(--brand-mu)]">
+            {loadingLive && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>
+              Hiển thị <strong className="text-white">{filteredModels.length}</strong>{" "}
+              mẫu trưng bày
+            </span>
           </span>
         </div>
       </div>
 
-      {/* Results Grid */}
+      {/* Real-Photo 5-Column Showcase Grid (matching screenshot layout) */}
       {filteredModels.length === 0 ? (
         <div className="glass-surface rounded-3xl p-8 text-center">
           <p className="text-sm font-semibold text-white">
-            Chưa có mẫu gợi ý sẵn khớp với &ldquo;{query}&rdquo;.
+            Chưa có mẫu trưng bày khớp với &ldquo;{query}&rdquo;.
           </p>
           <p className="mt-1 text-xs text-[var(--brand-mu)]">
-            Bạn có thể tìm trực tiếp trên hàng nghìn mẫu miễn phí của MakerWorld
-            hoặc Thingiverse rồi tải file STL về đặt in ngay:
+            Tìm trực tiếp trên hàng nghìn mẫu miễn phí của MakerWorld hoặc
+            Thingiverse rồi tải file STL về đặt in ngay:
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2.5">
             <a
@@ -296,10 +338,9 @@ export function Print3dModelLibrary({
           </div>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filteredModels.map((item) => {
             const srcMeta = getSourceMeta(item.source);
-            const mat = PRINT_3D_MATERIAL_MAP[item.recommendedMaterial];
             const estPrice = computePrint3dUnitPriceVnd(
               item.recommendedMaterial,
               item.estimatedWeightGrams,
@@ -307,89 +348,82 @@ export function Print3dModelLibrary({
             const isExternal = item.externalUrl.startsWith("http");
 
             return (
-              <div
+              <article
                 key={item.id}
-                className="glass-surface group flex flex-col justify-between overflow-hidden rounded-3xl transition-all hover:border-[var(--brand-a4)]/50"
+                className="glass-surface group flex flex-col overflow-hidden rounded-2xl transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--brand-a4)]/60"
               >
-                <div>
-                  {/* Visual Preview Header */}
-                  <div
+                {/* 4:3 Real Photo Thumbnail */}
+                <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#121030]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={item.imageUrl}
+                    alt={item.title}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+
+                  {/* Top-left Source Pill (matches Thingiverse blue / MakerWorld green) */}
+                  <span
                     className={cn(
-                      "relative flex h-32 items-center justify-center bg-gradient-to-br p-4",
-                      item.accentGradient,
+                      "absolute left-2.5 top-2.5 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide",
+                      srcMeta.badgeClass,
                     )}
                   >
-                    <span className="text-5xl drop-shadow-[0_8px_20px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-110">
-                      {item.emoji}
-                    </span>
+                    {srcMeta.label}
+                  </span>
 
-                    <span
-                      className={cn(
-                        "absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold backdrop-blur-md",
-                        srcMeta.pillClass,
+                  {/* Bottom-right Estimated Print Price */}
+                  <span className="absolute bottom-2 right-2 rounded-lg bg-black/70 px-2 py-0.5 text-[10px] font-extrabold text-[var(--brand-a4)] backdrop-blur-sm">
+                    {formatVnd(estPrice)}
+                  </span>
+                </div>
+
+                {/* Title + Author/Stats Row */}
+                <div className="flex flex-1 flex-col justify-between p-3">
+                  <h3 className="line-clamp-2 text-xs font-extrabold leading-snug text-white sm:text-[13px]">
+                    {item.title}
+                  </h3>
+
+                  <div className="mt-2.5 flex items-center justify-between gap-1.5 text-[11px] text-[var(--brand-mu)]">
+                    <span className="truncate">{item.authorName}</span>
+                    <div className="flex shrink-0 items-center gap-2 font-semibold">
+                      <span className="inline-flex items-center gap-0.5">
+                        <Heart className="h-3 w-3 text-rose-400/90" />
+                        {formatCompactCount(item.likesCount)}
+                      </span>
+                      {item.downloadsCount > 0 && (
+                        <span className="inline-flex items-center gap-0.5">
+                          <ArrowDownToLine className="h-3 w-3 text-sky-300/90" />
+                          {formatCompactCount(item.downloadsCount)}
+                        </span>
                       )}
-                    >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: srcMeta.dotColor }}
-                      />
-                      {srcMeta.label}
-                    </span>
-
-                    <span className="absolute bottom-3 right-3 rounded-full border border-white/15 bg-black/45 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-md">
-                      ~{item.estimatedWeightGrams}g · {mat.name}
-                    </span>
-                  </div>
-
-                  {/* Card Body */}
-                  <div className="p-4">
-                    <h3 className="line-clamp-2 text-sm font-extrabold text-white">
-                      {item.title}
-                    </h3>
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--brand-mu)]">
-                      {item.description}
-                    </p>
-                    <div className="mt-3 flex items-center justify-between text-xs">
-                      <span className="text-[var(--brand-mu)]">
-                        Ước tính in ({mat.name}):
-                      </span>
-                      <span className="font-display text-base font-extrabold text-[var(--brand-a4)]">
-                        {formatVnd(estPrice)}
-                      </span>
                     </div>
                   </div>
-                </div>
 
-                {/* Actions */}
-                <div className="flex items-center gap-2 border-t border-[var(--brand-line)] p-3.5">
-                  <Button
-                    type="button"
-                    onClick={() => onSelectModelForPrint(item)}
-                    className="h-9 flex-1 rounded-xl bg-[var(--brand-a4)] px-3 text-xs font-extrabold text-[var(--brand-ink)] hover:bg-white"
-                  >
-                    <Box className="h-3.5 w-3.5" />
-                    <span>Đặt in mẫu này</span>
-                  </Button>
-
-                  {isExternal ? (
-                    <a
-                      href={item.externalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={`Xem & tải file trên ${srcMeta.label}`}
-                      className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--brand-line)] bg-white/[0.05] px-3 text-xs font-bold text-white/90 transition-colors hover:bg-white/15"
+                  {/* Quick Actions */}
+                  <div className="mt-2.5 flex items-center gap-1.5 border-t border-white/10 pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelectModelForPrint(item)}
+                      className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-xl bg-[var(--brand-a4)] px-2 text-[11px] font-extrabold text-[var(--brand-ink)] transition-colors hover:bg-white"
                     >
-                      <span>Tải gốc</span>
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  ) : (
-                    <span className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--brand-a4)]/30 bg-[var(--brand-a4)]/10 px-2.5 text-[11px] font-bold text-[var(--brand-a4)]">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Độc quyền</span>
-                    </span>
-                  )}
+                      <Box className="h-3 w-3" />
+                      <span>Đặt in</span>
+                    </button>
+                    {isExternal && (
+                      <a
+                        href={item.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Xem trên ${srcMeta.label}`}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--brand-line)] bg-white/[0.05] text-white/85 transition-colors hover:bg-white/15"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>

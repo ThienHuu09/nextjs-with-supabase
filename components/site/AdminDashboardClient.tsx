@@ -50,6 +50,7 @@ import {
   updateDeliveredCountOverrideAction,
   updateOrderAssignmentAction,
   updateRequestStatusAction,
+  type Studio3dModelRow,
 } from "@/app/actions";
 import { formatVnd } from "@/lib/format";
 import type {
@@ -60,6 +61,7 @@ import type {
   Voucher,
 } from "@/lib/types";
 import type { WeatherThemeSetting } from "@/lib/seasonal-theme";
+import { Admin3dModelsPanel } from "./Admin3dModelsPanel";
 import { AdminAnalyticsPanel } from "./AdminAnalyticsPanel";
 import { AdminRushPauseCard } from "./AdminRushPauseCard";
 import { AdminVouchersPanel } from "./AdminVouchersPanel";
@@ -169,6 +171,7 @@ export function AdminDashboardClient({
   requests: initialRequests,
   supportMessages: initialSupportMessages,
   vouchers: initialVouchers = [],
+  initialStudio3dModels = [],
   initialWeatherTheme = "auto",
   initialRushStatus = { rushOrdersPaused: false, rushPausedMessage: null },
   initialStats,
@@ -178,6 +181,7 @@ export function AdminDashboardClient({
   requests: CustomerRequest[];
   supportMessages: SupportMessage[];
   vouchers?: Voucher[];
+  initialStudio3dModels?: Studio3dModelRow[];
   initialWeatherTheme?: WeatherThemeSetting;
   initialRushStatus?: {
     rushOrdersPaused: boolean;
@@ -1037,6 +1041,9 @@ export function AdminDashboardClient({
 
       {/* Vouchers Management (Admin-only) */}
       <AdminVouchersPanel initialVouchers={initialVouchers} />
+
+      {/* 3D Showcase Models Manager (Admin-only) */}
+      <Admin3dModelsPanel initialModels={initialStudio3dModels} />
 
       {/* Summary Cards */}
       <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-4">

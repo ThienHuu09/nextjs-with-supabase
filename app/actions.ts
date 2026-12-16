@@ -2516,3 +2516,117 @@ export async function toggleRushOrdersPausedAction(params: {
       : "Đã mở lại nhận đơn gấp trong ngày!",
   };
 }
+
+// ============================================================
+// ADMIN 3D SHOWCASE MODELS (for /in-3d gallery)
+// ============================================================
+
+export interface Studio3dModelRow {
+  id: string;
+  title: string;
+  description: string | null;
+  source: "thingiverse" | "makerworld" | "studio";
+  category: string;
+  image_url: string;
+  external_url: string | null;
+  author_name: string;
+  recommended_material: "pla" | "petg" | "abs" | "tpu";
+  estimated_weight_grams: number;
+  likes_count: number;
+  downloads_count: number;
+  created_at: string;
+}
+
+export async function createStudio3dModelAction(input: {
+  title: string;
+  description?: string;
+  source: "thingiverse" | "makerworld" | "studio";
+  category: string;
+  imageUrl: string;
+  externalUrl?: string;
+  authorName?: string;
+  recommendedMaterial: "pla" | "petg" | "abs" | "tpu";
+  estimatedWeightGrams: number;
+}): Promise<{ ok: boolean; message: string; model?: Studio3dModelRow }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return {
+      ok: false,
+      message: "Chỉ Quản trị viên mới có quyền thêm mẫu trưng bày 3D.",
+    };
+  }
+
+  const title = input.title.trim().slice(0, 140);
+  const imageUrl = input.imageUrl.trim();
+  const grams = Math.max(1, Math.min(20000, Math.round(Number(input.estimatedWeightGrams) || 30)));
+
+  if (title.length < 2) {
+    return { ok: false, message: "Vui lòng nhập tên mẫu 3D." };
+  }
+  if (!imageUrl.startsWith("http://") && !imageUrl.startsWith("https://") && !imageUrl.startsWith("/")) {
+    return { ok: false, message: "Ảnh mẫu trưng bày không hợp lệ." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { data, error } = await db
+    .from("studio_3d_models")
+    .insert({
+      title,
+      description: input.description?.trim().slice(0, 400) || null,
+      source: input.source,
+      category: input.category,
+      image_url: imageUrl,
+      external_url: input.externalUrl?.trim().slice(0, 500) || null,
+      author_name: input.authorName?.trim().slice(0, 80) || "3D&Slide Studio",
+      recommended_material: input.recommendedMaterial,
+      estimated_weight_grams: grams,
+      is_active: true,
+    })
+    .select(
+      "id, title, description, source, category, image_url, external_url, author_name, recommended_material, estimated_weight_grams, likes_count, downloads_count, created_at",
+    )
+    .single();
+
+  if (error || !data) {
+    return {
+      ok: false,
+      message: `Không thể lưu mẫu 3D (${error?.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    model: data as Studio3dModelRow,
+    message: `Đã đăng mẫu "${title}" lên kho trưng bày /in-3d!`,
+  };
+}
+
+export async function deleteStudio3dModelAction(
+  id: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(id).success) {
+    return { ok: false, message: "ID mẫu 3D không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Chỉ Quản trị viên mới có quyền xóa mẫu 3D." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db.from("studio_3d_models").delete().eq("id", id);
+
+  if (error) {
+    return { ok: false, message: `Không thể xóa mẫu 3D (${error.code || "DB_ERROR"}).` };
+  }
+
+  return { ok: true, message: "Đã xóa mẫu 3D khỏi kho trưng bày." };
+}

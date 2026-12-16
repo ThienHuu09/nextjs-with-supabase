@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
+import type { Studio3dModelRow } from "@/app/actions";
 import { AdminDashboardClient } from "@/components/site/AdminDashboardClient";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -55,8 +56,15 @@ async function AdminLoader() {
 
   const db = hasAdminClientConfig() ? createAdminClient() : supabase;
 
-  const [ordersRes, requestsRes, servicesRes, messagesRes, statsRes, vouchersRes] =
-    await Promise.all([
+  const [
+    ordersRes,
+    requestsRes,
+    servicesRes,
+    messagesRes,
+    statsRes,
+    vouchersRes,
+    models3dRes,
+  ] = await Promise.all([
       db
         .from("cart_orders")
         .select(
@@ -91,6 +99,14 @@ async function AdminLoader() {
         )
         .order("created_at", { ascending: false })
         .limit(500),
+      db
+        .from("studio_3d_models")
+        .select(
+          "id, title, description, source, category, image_url, external_url, author_name, recommended_material, estimated_weight_grams, likes_count, downloads_count, created_at",
+        )
+        .eq("is_active", true)
+        .order("created_at", { ascending: false })
+        .limit(100),
     ]);
 
   const serviceNameMap = new Map(
@@ -110,6 +126,9 @@ async function AdminLoader() {
 
   const supportMessages = (messagesRes.data ?? []) as SupportMessage[];
   const vouchers = (vouchersRes.error ? [] : (vouchersRes.data ?? [])) as Voucher[];
+  const studio3dModels = (
+    models3dRes.error ? [] : (models3dRes.data ?? [])
+  ) as Studio3dModelRow[];
   let statsData = statsRes.data as
     | {
         revenue_reset_at: string | null;
@@ -152,6 +171,7 @@ async function AdminLoader() {
       requests={requests}
       supportMessages={supportMessages}
       vouchers={vouchers}
+      initialStudio3dModels={studio3dModels}
       initialWeatherTheme={weatherTheme}
       initialRushStatus={{
         rushOrdersPaused: Boolean(statsRow?.rush_orders_paused),
