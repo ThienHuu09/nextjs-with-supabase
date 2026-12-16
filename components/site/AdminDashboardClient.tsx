@@ -52,7 +52,9 @@ import type {
   OrderAttachment,
   OrderWithItems,
   SupportMessage,
+  Voucher,
 } from "@/lib/types";
+import { AdminVouchersPanel } from "./AdminVouchersPanel";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -156,12 +158,14 @@ export function AdminDashboardClient({
   orders: initialOrders,
   requests: initialRequests,
   supportMessages: initialSupportMessages,
+  vouchers: initialVouchers = [],
   initialStats,
 }: {
   adminEmail: string;
   orders: OrderWithItems[];
   requests: CustomerRequest[];
   supportMessages: SupportMessage[];
+  vouchers?: Voucher[];
   initialStats: {
     revenueResetAt: string | null;
     deliveredCountOverride: number | null;
@@ -895,6 +899,9 @@ export function AdminDashboardClient({
           )}
         </div>
       </div>
+
+      {/* Vouchers Management (Admin-only) */}
+      <AdminVouchersPanel initialVouchers={initialVouchers} />
 
       {/* Summary Cards */}
       <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-4">

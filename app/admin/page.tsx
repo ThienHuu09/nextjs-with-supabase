@@ -13,6 +13,7 @@ import type {
   OrderItem,
   OrderWithItems,
   SupportMessage,
+  Voucher,
 } from "@/lib/types";
 
 async function AdminLoader() {
@@ -50,7 +51,7 @@ async function AdminLoader() {
 
   const db = hasAdminClientConfig() ? createAdminClient() : supabase;
 
-  const [ordersRes, requestsRes, servicesRes, messagesRes, statsRes] =
+  const [ordersRes, requestsRes, servicesRes, messagesRes, statsRes, vouchersRes] =
     await Promise.all([
       db
         .from("cart_orders")
@@ -79,6 +80,13 @@ async function AdminLoader() {
         )
         .eq("id", 1)
         .maybeSingle(),
+      db
+        .from("vouchers")
+        .select(
+          "id, code, discount_percent, description, max_uses, used_count, expires_at, is_active, created_by, created_at",
+        )
+        .order("created_at", { ascending: false })
+        .limit(100),
     ]);
 
   const serviceNameMap = new Map(
@@ -97,6 +105,7 @@ async function AdminLoader() {
   }));
 
   const supportMessages = (messagesRes.data ?? []) as SupportMessage[];
+  const vouchers = (vouchersRes.error ? [] : (vouchersRes.data ?? [])) as Voucher[];
   const statsRow = statsRes.data as
     | {
         revenue_reset_at: string | null;
@@ -112,6 +121,7 @@ async function AdminLoader() {
       orders={orders}
       requests={requests}
       supportMessages={supportMessages}
+      vouchers={vouchers}
       initialStats={{
         revenueResetAt: statsRow?.revenue_reset_at ?? null,
         deliveredCountOverride: statsRow?.delivered_count_override ?? null,

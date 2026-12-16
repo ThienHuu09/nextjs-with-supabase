@@ -304,6 +304,12 @@ const createCartOrderSchema = z.object({
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
   website: z.string().optional(),
+  voucherCode: z
+    .string()
+    .trim()
+    .max(32, "Mã voucher không hợp lệ.")
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val.toUpperCase() : undefined)),
   attachments: z.array(attachmentSchema).max(5).optional().default([]),
   items: z
     .array(cartOrderItemSchema)
@@ -499,6 +505,60 @@ export async function createCartOrderAction(
   }
 
   const dbClient = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  // Validate optional voucher on the server (never trust client discount)
+  let appliedVoucherId: string | null = null;
+  let appliedVoucherCode: string | null = null;
+  let appliedDiscountPercent = 0;
+  let appliedDiscountVnd = 0;
+  let appliedVoucherUsedCount = 0;
+
+  if (parsed.data.voucherCode) {
+    const { data: voucherRow, error: voucherErr } = await dbClient
+      .from("vouchers")
+      .select("id, code, discount_percent, max_uses, used_count, expires_at, is_active")
+      .eq("code", parsed.data.voucherCode)
+      .maybeSingle();
+
+    if (voucherErr || !voucherRow) {
+      return {
+        status: "error",
+        message: "Mã voucher không tồn tại hoặc đã bị xóa.",
+      };
+    }
+    if (!voucherRow.is_active) {
+      return {
+        status: "error",
+        message: "Mã voucher này hiện đang tạm ngưng.",
+      };
+    }
+    if (
+      voucherRow.expires_at &&
+      new Date(voucherRow.expires_at).getTime() < Date.now()
+    ) {
+      return {
+        status: "error",
+        message: "Mã voucher này đã hết hạn sử dụng.",
+      };
+    }
+    if (
+      voucherRow.max_uses !== null &&
+      voucherRow.used_count >= voucherRow.max_uses
+    ) {
+      return {
+        status: "error",
+        message: "Mã voucher này đã hết lượt sử dụng.",
+      };
+    }
+
+    appliedVoucherId = voucherRow.id;
+    appliedVoucherCode = voucherRow.code;
+    appliedDiscountPercent = Number(voucherRow.discount_percent) || 0;
+    appliedVoucherUsedCount = Number(voucherRow.used_count) || 0;
+    appliedDiscountVnd = Math.round((totalVnd * appliedDiscountPercent) / 100);
+    totalVnd = Math.max(0, totalVnd - appliedDiscountVnd);
+  }
+
   const paymentCode = generatePaymentCode();
   const orderId = crypto.randomUUID();
   const publicToken = crypto.randomUUID();
@@ -513,10 +573,32 @@ export async function createCartOrderAction(
     details: parsed.data.details || null,
     deadline: parsedDeadline,
     total_vnd: totalVnd,
+    voucher_code: appliedVoucherCode,
+    discount_percent: appliedDiscountPercent,
+    discount_vnd: appliedDiscountVnd,
     payment_status: "pending",
     fulfillment_status: "waiting_payment",
     attachment_urls: parsed.data.attachments,
   });
+
+  // Fallback if voucher columns haven't been added by migration yet
+  if (orderError && orderError.message?.includes("voucher_code")) {
+    const retryVoucher = await dbClient.from("cart_orders").insert({
+      id: orderId,
+      payment_code: paymentCode,
+      public_token: publicToken,
+      user_id: user?.id ?? null,
+      customer_name: parsed.data.customer_name,
+      contact: parsed.data.contact,
+      details: parsed.data.details || null,
+      deadline: parsedDeadline,
+      total_vnd: totalVnd,
+      payment_status: "pending",
+      fulfillment_status: "waiting_payment",
+      attachment_urls: parsed.data.attachments,
+    });
+    orderError = retryVoucher.error;
+  }
 
   // Fallback if migration 007 hasn't added public_token yet
   if (orderError && orderError.message?.includes("public_token")) {
@@ -539,6 +621,14 @@ export async function createCartOrderAction(
       status: "error",
       message: `Không thể tạo đơn hàng lúc này (${orderError.code || "DB_ERROR"}). Vui lòng chạy file SQL migration trên Supabase.`,
     };
+  }
+
+  // Increment voucher used_count after order is created
+  if (appliedVoucherId) {
+    await dbClient
+      .from("vouchers")
+      .update({ used_count: appliedVoucherUsedCount + 1 })
+      .eq("id", appliedVoucherId);
   }
 
   const { error: itemsError } = await dbClient.from("cart_order_items").insert(
@@ -1750,4 +1840,234 @@ export async function updateOrderAssignmentAction(params: {
       ? `Đã phân công đơn cho ${rawAssignee} & lưu ghi chú nội bộ!`
       : "Đã lưu cập nhật phân công & ghi chú nội bộ!",
   };
+}
+
+// ============================================================
+// VOUCHER ACTIONS (ADMIN MANAGEMENT + CUSTOMER VALIDATION)
+// ============================================================
+
+const createVoucherSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(
+      /^[A-Z0-9_-]{2,32}$/,
+      "Mã voucher chỉ gồm 2–32 ký tự chữ hoa, số, gạch ngang (-) hoặc gạch dưới (_).",
+    ),
+  discountPercent: z.coerce
+    .number()
+    .int("Phần trăm giảm giá phải là số nguyên.")
+    .min(1, "Mức giảm tối thiểu là 1%.")
+    .max(100, "Mức giảm tối đa là 100%."),
+  description: z
+    .string()
+    .trim()
+    .max(200, "Mô tả tối đa 200 ký tự.")
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  maxUses: z
+    .union([z.number().int().min(1).max(100000), z.null(), z.undefined()])
+    .optional(),
+  expiresAt: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+});
+
+export async function validateVoucherAction(rawCode: string): Promise<{
+  ok: boolean;
+  message: string;
+  code?: string;
+  discountPercent?: number;
+  description?: string | null;
+}> {
+  const code = rawCode.trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{2,32}$/.test(code)) {
+    return { ok: false, message: "Mã voucher không đúng định dạng." };
+  }
+
+  if (!hasEnvVars || !hasAdminClientConfig()) {
+    return {
+      ok: false,
+      message: "Hệ thống voucher chưa sẵn sàng trên server.",
+    };
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("vouchers")
+    .select("code, discount_percent, description, max_uses, used_count, expires_at, is_active")
+    .eq("code", code)
+    .maybeSingle();
+
+  if (error) {
+    return {
+      ok: false,
+      message: "Chưa kiểm tra được mã voucher. Vui lòng thử lại sau.",
+    };
+  }
+  if (!data) {
+    return { ok: false, message: "Mã voucher không tồn tại." };
+  }
+  if (!data.is_active) {
+    return { ok: false, message: "Mã voucher này hiện đang tạm tắt." };
+  }
+  if (data.expires_at && new Date(data.expires_at).getTime() < Date.now()) {
+    return { ok: false, message: "Mã voucher này đã hết hạn sử dụng." };
+  }
+  if (data.max_uses !== null && data.used_count >= data.max_uses) {
+    return { ok: false, message: "Mã voucher này đã hết lượt sử dụng." };
+  }
+
+  return {
+    ok: true,
+    code: data.code,
+    discountPercent: Number(data.discount_percent),
+    description: data.description,
+    message: `Áp dụng thành công mã ${data.code} (-${data.discount_percent}%).`,
+  };
+}
+
+export async function createVoucherAction(input: {
+  code: string;
+  discountPercent: number;
+  description?: string;
+  maxUses?: number | null;
+  expiresAt?: string;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  voucher?: {
+    id: string;
+    code: string;
+    discount_percent: number;
+    description: string | null;
+    max_uses: number | null;
+    used_count: number;
+    expires_at: string | null;
+    is_active: boolean;
+    created_by: string | null;
+    created_at: string;
+  };
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Chỉ Quản trị viên mới có quyền tạo voucher." };
+  }
+
+  const parsed = createVoucherSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message:
+        parsed.error.issues[0]?.message || "Thông tin voucher không hợp lệ.",
+    };
+  }
+
+  let parsedExpiresAt: string | null = null;
+  if (parsed.data.expiresAt) {
+    const dt = new Date(parsed.data.expiresAt);
+    if (Number.isNaN(dt.getTime())) {
+      return { ok: false, message: "Hạn sử dụng không hợp lệ." };
+    }
+    parsedExpiresAt = dt.toISOString();
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { data, error } = await db
+    .from("vouchers")
+    .insert({
+      code: parsed.data.code,
+      discount_percent: parsed.data.discountPercent,
+      description: parsed.data.description,
+      max_uses: parsed.data.maxUses ?? null,
+      expires_at: parsedExpiresAt,
+      is_active: true,
+      created_by: user.email ?? null,
+    })
+    .select(
+      "id, code, discount_percent, description, max_uses, used_count, expires_at, is_active, created_by, created_at",
+    )
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      return { ok: false, message: `Mã voucher "${parsed.data.code}" đã tồn tại.` };
+    }
+    return {
+      ok: false,
+      message: `Không thể tạo voucher (${error.code || "DB_ERROR"}). Hãy chắc chắn đã chạy migration vouchers.`,
+    };
+  }
+
+  return {
+    ok: true,
+    voucher: data,
+    message: `Đã tạo voucher ${data.code} giảm ${data.discount_percent}%!`,
+  };
+}
+
+export async function toggleVoucherAction(
+  voucherId: string,
+  isActive: boolean,
+): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(voucherId).success) {
+    return { ok: false, message: "ID voucher không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Chỉ Quản trị viên mới có quyền chỉnh voucher." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db
+    .from("vouchers")
+    .update({ is_active: isActive })
+    .eq("id", voucherId);
+
+  if (error) {
+    return { ok: false, message: `Không thể cập nhật voucher (${error.code || "DB_ERROR"}).` };
+  }
+
+  return {
+    ok: true,
+    message: isActive ? "Đã bật lại voucher." : "Đã tạm tắt voucher.",
+  };
+}
+
+export async function deleteVoucherAction(
+  voucherId: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!z.string().uuid().safeParse(voucherId).success) {
+    return { ok: false, message: "ID voucher không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Chỉ Quản trị viên mới có quyền xóa voucher." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db.from("vouchers").delete().eq("id", voucherId);
+
+  if (error) {
+    return { ok: false, message: `Không thể xóa voucher (${error.code || "DB_ERROR"}).` };
+  }
+
+  return { ok: true, message: "Đã xóa voucher." };
 }

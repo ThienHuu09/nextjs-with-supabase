@@ -14,6 +14,7 @@ import {
   Plus,
   QrCode,
   ShoppingBag,
+  TicketPercent,
   Trash2,
   X,
   Zap,
@@ -21,6 +22,7 @@ import {
 import {
   createCartOrderAction,
   notifyCustomerTransferredAction,
+  validateVoucherAction,
 } from "@/app/actions";
 import { formatVnd } from "@/lib/format";
 import { useDeviceType } from "@/lib/hooks/useDeviceType";
@@ -64,6 +66,46 @@ export function CartDrawer() {
   const [transferNotified, setTransferNotified] = useState(false);
   const [notifyingTransfer, setNotifyingTransfer] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const [voucherInput, setVoucherInput] = useState("");
+  const [appliedVoucher, setAppliedVoucher] = useState<{
+    code: string;
+    discountPercent: number;
+    description?: string | null;
+  } | null>(null);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
+  const [checkingVoucher, setCheckingVoucher] = useState(false);
+
+  const discountVnd = appliedVoucher
+    ? Math.round((totalVnd * appliedVoucher.discountPercent) / 100)
+    : 0;
+  const finalTotalVnd = Math.max(0, totalVnd - discountVnd);
+
+  const handleApplyVoucher = async () => {
+    const trimmed = voucherInput.trim().toUpperCase();
+    if (!trimmed) {
+      setVoucherError("Vui lòng nhập mã voucher.");
+      return;
+    }
+    setCheckingVoucher(true);
+    setVoucherError(null);
+    const res = await validateVoucherAction(trimmed);
+    setCheckingVoucher(false);
+
+    if (!res.ok || !res.code || !res.discountPercent) {
+      setAppliedVoucher(null);
+      setVoucherError(res.message);
+      return;
+    }
+
+    setAppliedVoucher({
+      code: res.code,
+      discountPercent: res.discountPercent,
+      description: res.description,
+    });
+    setVoucherInput(res.code);
+    setVoucherError(null);
+  };
 
   // Prefill logged-in customer details
   useEffect(() => {
@@ -147,6 +189,7 @@ export function CartDrawer() {
         details,
         deadline,
         website,
+        voucherCode: appliedVoucher?.code,
         attachments,
         items: items.map((item) => ({
           serviceId: item.serviceId,
@@ -166,10 +209,13 @@ export function CartDrawer() {
       setPaymentConfirmed(false);
       setTransferNotified(false);
       setAttachments([]);
+      setAppliedVoucher(null);
+      setVoucherInput("");
+      setVoucherError(null);
       setActivePayment({
         paymentCode: result.paymentCode,
         publicToken: result.publicToken,
-        totalVnd: result.totalVnd ?? totalVnd,
+        totalVnd: result.totalVnd ?? finalTotalVnd,
         qrUrl: result.qrUrl,
         bank: result.bank ?? "VPBank",
         acc: result.acc ?? "",
@@ -748,18 +794,114 @@ export function CartDrawer() {
                       />
                     </div>
 
+                    {/* Voucher / Mã giảm giá */}
+                    <div className="space-y-2 rounded-2xl border border-[var(--brand-line)] bg-white/[0.04] p-3.5">
+                      <Label
+                        htmlFor="cart_voucher"
+                        className="flex items-center gap-1.5 text-xs font-semibold text-white"
+                      >
+                        <TicketPercent className="h-4 w-4 text-[var(--brand-a4)]" />
+                        <span>Mã giảm giá (Voucher)</span>
+                      </Label>
+
+                      {appliedVoucher ? (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs">
+                          <div className="min-w-0">
+                            <span className="font-mono font-extrabold text-emerald-200">
+                              {appliedVoucher.code}
+                            </span>
+                            <span className="ml-2 rounded-full bg-emerald-400 px-2 py-0.5 text-[11px] font-extrabold text-[#070A1A]">
+                              -{appliedVoucher.discountPercent}%
+                            </span>
+                            {appliedVoucher.description && (
+                              <p className="mt-0.5 truncate text-[11px] text-emerald-100/80">
+                                {appliedVoucher.description}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedVoucher(null);
+                              setVoucherError(null);
+                            }}
+                            className="shrink-0 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/10"
+                          >
+                            Gỡ
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex gap-2">
+                          <Input
+                            id="cart_voucher"
+                            type="text"
+                            maxLength={32}
+                            value={voucherInput}
+                            onChange={(e) => {
+                              setVoucherInput(e.target.value.toUpperCase());
+                              if (voucherError) setVoucherError(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void handleApplyVoucher();
+                              }
+                            }}
+                            placeholder="Nhập mã voucher..."
+                            className="h-10 flex-1 rounded-xl border-[var(--brand-line)] bg-white/[0.06] font-mono text-xs font-bold uppercase text-white placeholder:font-sans placeholder:font-normal placeholder:text-[var(--brand-mu)]/60"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={checkingVoucher || !voucherInput.trim()}
+                            onClick={() => void handleApplyVoucher()}
+                            className="h-10 shrink-0 rounded-xl border-[var(--brand-a3)]/45 bg-[rgba(169,155,255,0.14)] px-4 text-xs font-bold text-[var(--brand-a4)] hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"
+                          >
+                            {checkingVoucher ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              "Áp dụng"
+                            )}
+                          </Button>
+                        </div>
+                      )}
+
+                      {voucherError && (
+                        <p className="text-[11px] font-medium text-red-300">
+                          {voucherError}
+                        </p>
+                      )}
+                    </div>
+
                     <div className="rounded-2xl border border-[var(--brand-a3)]/35 bg-gradient-to-r from-[rgba(91,75,239,0.22)] to-[rgba(169,155,255,0.12)] p-4">
+                      {appliedVoucher && (
+                        <div className="mb-2 space-y-1 border-b border-white/10 pb-2 text-xs">
+                          <div className="flex items-center justify-between text-[var(--brand-mu)]">
+                            <span>Tạm tính</span>
+                            <span className="line-through">
+                              {formatVnd(totalVnd)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between font-semibold text-emerald-300">
+                            <span>
+                              Voucher {appliedVoucher.code} (-
+                              {appliedVoucher.discountPercent}%)
+                            </span>
+                            <span>-{formatVnd(discountVnd)}</span>
+                          </div>
+                        </div>
+                      )}
                       <div className="flex items-baseline justify-between">
                         <span className="text-sm font-semibold text-white">
                           Tổng thanh toán
                         </span>
                         <span className="font-display text-2xl font-extrabold text-[var(--brand-a4)]">
-                          {formatVnd(totalVnd)}
+                          {formatVnd(finalTotalVnd)}
                         </span>
                       </div>
                       <p className="mt-1 text-[11px] text-[var(--brand-mu)]">
-                        Giá được kiểm tra lại tự động ở máy chủ khi tạo mã QR
-                        SePay.
+                        Giá &amp; mã giảm giá được kiểm tra lại tự động ở máy chủ
+                        khi tạo mã QR SePay.
                       </p>
                     </div>
 

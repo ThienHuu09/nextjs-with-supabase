@@ -13,7 +13,6 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useDeviceType } from "@/lib/hooks/useDeviceType";
 import { cn } from "@/lib/utils";
 import { FeedbackModal } from "./FeedbackModal";
 import { NavbarAuthSlot } from "./NavbarAuthSlot";
@@ -32,20 +31,12 @@ const NAV_ITEMS = [
 ];
 
 export function Navbar() {
-  const { isMobile, mounted } = useDeviceType();
   const [isHome, setIsHome] = useState(false);
   const [progress, setProgress] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [activeId, setActiveId] = useState("#gioi-thieu");
   const [sideNavOpen, setSideNavOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
-
-  // Close mobile drawer automatically if viewport transitions to desktop
-  useEffect(() => {
-    if (mounted && !isMobile && sideNavOpen) {
-      setSideNavOpen(false);
-    }
-  }, [mounted, isMobile, sideNavOpen]);
 
   // Lock body scroll & handle Escape when left side overlay is open
   useEffect(() => {
@@ -99,10 +90,6 @@ export function Navbar() {
     };
   }, []);
 
-  // Before client hydration completes, fall back to responsive Tailwind breakpoints (md:).
-  // After mount, switch strictly based on useDeviceType() detection.
-  const showMobileBar = mounted ? isMobile : undefined;
-
   return (
     <>
       {/* Scroll progress indicator */}
@@ -112,140 +99,68 @@ export function Navbar() {
         style={{ width: `${progress}%` }}
       />
 
+      {/* UNIFIED CLEAN TOP HOMEBAR (PC & Mobile — never overflows) */}
       <header className="fixed inset-x-0 top-3 z-40 flex justify-center px-3 sm:px-4">
-        {/* MOBILE HOMEBAR (compact, with left-overlay trigger + Feedback mailbox + Cart) */}
-        <div
-          className={cn(
-            "w-full max-w-md",
-            showMobileBar === undefined
-              ? "md:hidden"
-              : showMobileBar
-                ? "block"
-                : "hidden",
-          )}
-        >
+        <div className="w-full max-w-5xl">
           <nav
-            aria-label="Điều hướng di động"
+            aria-label="Thanh điều hướng chính"
             className={cn(
-              "flex items-center justify-between gap-2 rounded-full border border-[var(--brand-line)] px-2 py-1.5 backdrop-blur-xl transition-all duration-300",
+              "flex items-center justify-between gap-2 rounded-full border border-[var(--brand-line)] px-2 py-1.5 backdrop-blur-xl transition-all duration-300 sm:px-3",
               scrolled
-                ? "bg-[#0B0A24]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_14px_34px_-12px_rgba(4,3,18,0.95)]"
-                : "bg-[var(--brand-bar)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_-12px_rgba(7,6,26,0.85)]",
+                ? "bg-[#0B0A24]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_18px_46px_-16px_rgba(4,3,18,0.95)]"
+                : "bg-[var(--brand-bar)] shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_12px_36px_-14px_rgba(7,6,26,0.85)]",
             )}
           >
-            <div className="flex items-center gap-1.5">
+            {/* Left: Menu trigger for Left Side Overlay + Brand */}
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
               <button
                 type="button"
                 aria-expanded={sideNavOpen}
-                aria-controls="mobile-side-nav"
-                aria-label="Mở menu điều hướng"
+                aria-controls="site-side-nav"
+                aria-label="Mở menu điều hướng bên trái"
                 onClick={() => setSideNavOpen(true)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--brand-line)] bg-white/[0.06] text-[var(--brand-tx)] transition-colors hover:border-[var(--brand-a4)] hover:bg-white/10"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[var(--brand-line)] bg-white/[0.06] px-2.5 text-xs font-bold text-[var(--brand-tx)] transition-colors hover:border-[var(--brand-a4)] hover:bg-white/12 sm:px-3.5"
               >
                 <Menu className="h-5 w-5" />
+                <span className="hidden sm:inline">Menu</span>
               </button>
 
               <Link
                 href={isHome ? "#gioi-thieu" : "/"}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-full px-1.5 font-display text-sm font-extrabold tracking-tight text-[var(--brand-tx)]"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-full px-1 font-display text-sm font-extrabold tracking-tight text-[var(--brand-tx)] transition-colors hover:text-[var(--brand-a4)] sm:px-1.5 sm:text-base"
               >
-                <span className="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-[var(--brand-a1)] to-[var(--brand-a3)] text-white shadow-[0_0_14px_var(--brand-glow)]">
-                  <Sparkles className="h-3.5 w-3.5" />
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[var(--brand-a1)] to-[var(--brand-a3)] text-white shadow-[0_0_16px_var(--brand-glow)] sm:h-8 sm:w-8">
+                  <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 </span>
-                <span className="whitespace-nowrap">3D&amp;Slide</span>
+                <span className="whitespace-nowrap sm:hidden">3D&amp;Slide</span>
+                <span className="hidden whitespace-nowrap sm:inline">
+                  3D&amp;Slide Studio
+                </span>
               </Link>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            {/* Right: Feedback Mailbox + Cart (concise, zero overflow on every screen) */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setFeedbackOpen(true)}
                 aria-label="Mở hòm thư góp ý ẩn danh"
-                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--brand-a3)]/45 bg-gradient-to-r from-[rgba(91,75,239,0.28)] to-[rgba(169,155,255,0.16)] px-3 text-xs font-bold text-[var(--brand-a4)] shadow-[0_0_18px_-6px_var(--brand-glow)] transition-all hover:border-[var(--brand-a4)] hover:text-white"
+                className="group inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--brand-a3)]/45 bg-gradient-to-r from-[rgba(91,75,239,0.26)] to-[rgba(169,155,255,0.14)] px-3 text-xs font-bold text-[var(--brand-a4)] shadow-[0_0_20px_-8px_var(--brand-glow)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--brand-a4)] hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)] sm:px-4"
               >
-                <MailPlus className="h-3.5 w-3.5" />
-                <span>Góp ý</span>
+                <MailPlus className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
+                <span className="whitespace-nowrap sm:hidden">Góp ý</span>
+                <span className="hidden whitespace-nowrap sm:inline">
+                  Hòm thư góp ý
+                </span>
               </button>
 
               <NavbarAuthSlot compactCartOnly />
             </div>
           </nav>
         </div>
-
-        {/* DESKTOP (PC) NAVIGATION BAR */}
-        <div
-          className={cn(
-            "w-full max-w-6xl",
-            showMobileBar === undefined
-              ? "hidden md:block"
-              : !showMobileBar
-                ? "block"
-                : "hidden",
-          )}
-        >
-          <nav
-            aria-label="Điều hướng chính"
-            className={cn(
-              "flex items-center justify-between gap-2 rounded-full border border-[var(--brand-line)] px-3 py-1.5 backdrop-blur-xl transition-all duration-300",
-              scrolled
-                ? "bg-[#0B0A24]/88 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_18px_46px_-16px_rgba(4,3,18,0.95)]"
-                : "bg-[var(--brand-bar)] shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_12px_36px_-14px_rgba(7,6,26,0.85)]",
-            )}
-          >
-            {/* Brand */}
-            <Link
-              href={isHome ? "#gioi-thieu" : "/"}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full px-2 font-display text-sm font-extrabold tracking-tight text-[var(--brand-tx)] transition-colors hover:text-[var(--brand-a4)] lg:text-base"
-            >
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-[var(--brand-a1)] to-[var(--brand-a3)] text-white shadow-[0_0_18px_var(--brand-glow)]">
-                <Sparkles className="h-4 w-4" />
-              </span>
-              <span className="whitespace-nowrap">3D&amp;Slide Studio</span>
-            </Link>
-
-            {/* Segmented Nav Pill */}
-            <div className="flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] p-1">
-              {NAV_ITEMS.map((item) => {
-                const isActive = isHome && activeId === `#${item.id}`;
-                return (
-                  <Link
-                    key={item.href}
-                    href={isHome ? `#${item.id}` : item.href}
-                    className={cn(
-                      "inline-flex min-h-[36px] items-center rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-all duration-200 xl:px-3.5 xl:text-sm",
-                      isActive
-                        ? "bg-[var(--brand-a4)] font-semibold text-[var(--brand-ink)] shadow-[0_4px_14px_-4px_var(--brand-a3)]"
-                        : "text-[var(--brand-tx)]/80 hover:bg-white/[0.08] hover:text-white",
-                    )}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </div>
-
-            {/* Right Actions: Feedback Mailbox + Cart + Auth */}
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setFeedbackOpen(true)}
-                aria-label="Mở hòm thư góp ý ẩn danh"
-                className="group inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--brand-a3)]/45 bg-gradient-to-r from-[rgba(91,75,239,0.24)] to-[rgba(169,155,255,0.14)] px-3 text-xs font-bold text-[var(--brand-a4)] shadow-[0_0_20px_-8px_var(--brand-glow)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--brand-a4)] hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)] xl:px-3.5"
-              >
-                <MailPlus className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
-                <span className="whitespace-nowrap">
-                  <span className="hidden xl:inline">Hòm thư góp ý</span>
-                  <span className="xl:hidden">Góp ý</span>
-                </span>
-              </button>
-
-              <NavbarAuthSlot />
-            </div>
-          </nav>
-        </div>
       </header>
 
-      {/* MOBILE LEFT SIDE NAVIGATION OVERLAY */}
+      {/* LEFT SIDE NAVIGATION OVERLAY (PC & Mobile) */}
       <div
         aria-hidden={!sideNavOpen}
         className={cn(
@@ -263,10 +178,10 @@ export function Navbar() {
 
         {/* Slide-in Left Overlay Panel */}
         <aside
-          id="mobile-side-nav"
-          aria-label="Menu bên trái"
+          id="site-side-nav"
+          aria-label="Menu điều hướng bên trái"
           className={cn(
-            "absolute inset-y-0 left-0 flex w-[min(82vw,310px)] flex-col border-r border-[var(--brand-line)] bg-[#090822]/96 p-4 shadow-[20px_0_60px_-15px_rgba(4,3,18,0.95)] backdrop-blur-2xl transition-transform duration-300 ease-out",
+            "absolute inset-y-0 left-0 flex w-[min(84vw,330px)] flex-col border-r border-[var(--brand-line)] bg-[#090822]/96 p-4 shadow-[20px_0_60px_-15px_rgba(4,3,18,0.95)] backdrop-blur-2xl transition-transform duration-300 ease-out sm:p-5",
             sideNavOpen ? "translate-x-0" : "-translate-x-full",
           )}
         >
@@ -297,7 +212,7 @@ export function Navbar() {
           </div>
 
           {/* Drawer Body */}
-          <div className="mt-4 flex flex-1 flex-col overflow-y-auto">
+          <div className="mt-4 flex flex-1 flex-col overflow-y-auto pr-0.5">
             <div className="space-y-1.5">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;

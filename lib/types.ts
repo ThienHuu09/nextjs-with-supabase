@@ -117,6 +117,9 @@ export interface Order {
   details: string | null;
   deadline: string | null;
   total_vnd: number;
+  voucher_code?: string | null;
+  discount_percent?: number;
+  discount_vnd?: number;
   payment_status: PaymentStatus;
   fulfillment_status?: FulfillmentStatus;
   started_at?: string | null;
@@ -136,6 +139,9 @@ export interface PublicOrderTimeline {
   payment_code: string;
   customer_name: string;
   total_vnd: number;
+  voucher_code?: string | null;
+  discount_percent?: number;
+  discount_vnd?: number;
   payment_status: PaymentStatus;
   fulfillment_status: FulfillmentStatus;
   created_at: string;
@@ -176,4 +182,17 @@ export interface CustomerRequest {
   quote_note?: string | null;
   quoted_at?: string | null;
   quote_payment_code?: string | null;
+}
+
+export interface Voucher {
+  id: string;
+  code: string;
+  discount_percent: number;
+  description: string | null;
+  max_uses: number | null;
+  used_count: number;
+  expires_at: string | null;
+  is_active: boolean;
+  created_by: string | null;
+  created_at: string;
 }

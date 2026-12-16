@@ -4,6 +4,7 @@ import { ThemeProvider } from "next-themes";
 import { CartDrawer } from "@/components/site/CartDrawer";
 import { CartProvider } from "@/components/site/CartProvider";
 import { FloatingChatButton } from "@/components/site/FloatingChatButton";
+import { SeasonalEffects } from "@/components/site/SeasonalEffects";
 import "./globals.css";
 
 const defaultUrl = process.env.VERCEL_URL
@@ -48,6 +49,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <CartProvider>
+            <SeasonalEffects />
             {children}
             <CartDrawer />
             <FloatingChatButton />
