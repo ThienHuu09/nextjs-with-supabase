@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { notifyOrderPaid } from "@/lib/discord";
+import { extractEmailAddress, sendOrderPaidEmail } from "@/lib/email";
 import { extractPaymentCode } from "@/lib/sepay";
 import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
 
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
   const { data: order, error: findError } = await admin
     .from("cart_orders")
     .select(
-      "id, payment_code, customer_name, contact, total_vnd, payment_status, sepay_transaction_id",
+      "id, payment_code, public_token, user_id, customer_name, contact, total_vnd, payment_status, sepay_transaction_id",
     )
     .eq("payment_code", paymentCode)
     .maybeSingle();
@@ -162,6 +163,24 @@ export async function POST(request: NextRequest) {
     totalVnd: order.total_vnd,
     transferAmount,
     txId,
+  });
+
+  // Auto-notify customer via Email (non-blocking)
+  let paidProfileEmail: string | null = null;
+  if (order.user_id) {
+    const { data: prof } = await admin
+      .from("profiles")
+      .select("email")
+      .eq("id", order.user_id)
+      .maybeSingle();
+    paidProfileEmail = (prof?.email as string | null) ?? null;
+  }
+  await sendOrderPaidEmail({
+    to: extractEmailAddress(order.contact, paidProfileEmail),
+    customerName: order.customer_name,
+    paymentCode,
+    totalVnd: order.total_vnd,
+    publicToken: (order.public_token as string | null) ?? null,
   });
 
   return NextResponse.json({

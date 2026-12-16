@@ -14,6 +14,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Mail,
   MessageCircle,
   Package,
   Paperclip,
@@ -40,6 +41,7 @@ import {
   expireStaleOrdersAction,
   quoteRequestAction,
   resetAdminRevenueAction,
+  sendOrderProgressUpdateAction,
   startOrderWorkAction,
   toggleMaintenanceModeAction,
   updateDeliveredCountOverrideAction,
@@ -189,6 +191,15 @@ export function AdminDashboardClient({
   const [requests, setRequests] = useState<CustomerRequest[]>(initialRequests);
   const [messages, setMessages] = useState<SupportMessage[]>(
     initialSupportMessages,
+  );
+  const [progressDrafts, setProgressDrafts] = useState<Record<string, string>>(
+    {},
+  );
+  const [progressPercentDrafts, setProgressPercentDrafts] = useState<
+    Record<string, number | null>
+  >({});
+  const [busyProgressOrderId, setBusyProgressOrderId] = useState<string | null>(
+    null,
   );
 
   // Keep local state in sync when Admin clicks "Làm mới" (router.refresh())
@@ -372,6 +383,28 @@ export function AdminDashboardClient({
     if (assigneeFilter === "unassigned") return !o.assigned_to;
     return o.assigned_to === assigneeFilter;
   });
+
+  const handleSendOrderProgress = async (orderId: string) => {
+    const msg = (progressDrafts[orderId] ?? "").trim();
+    if (!msg) return;
+    setBusyProgressOrderId(orderId);
+    setFeedback(null);
+    const res = await sendOrderProgressUpdateAction({
+      orderId,
+      progressMessage: msg,
+      percent: progressPercentDrafts[orderId] ?? null,
+    });
+    setBusyProgressOrderId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setProgressDrafts((prev) => ({ ...prev, [orderId]: "" }));
+    setFeedback({ type: "success", text: res.message });
+    startRefresh(() => router.refresh());
+  };
 
   const handleSaveAssignment = async (
     order: OrderWithItems,
@@ -1550,26 +1583,98 @@ export function AdminDashboardClient({
                   )}
 
                   {stage === "in_progress" && (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-400/35 bg-indigo-500/10 p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-indigo-200">
-                        <CheckCircle2 className="h-4 w-4 text-indigo-300" />
-                        <span>
-                          Đã bắt đầu làm lúc {formatDateTimeVn(order.started_at)}
-                        </span>
+                    <div className="mt-4 space-y-3 rounded-2xl border border-indigo-400/35 bg-indigo-500/10 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-indigo-200">
+                          <CheckCircle2 className="h-4 w-4 text-indigo-300" />
+                          <span>
+                            Đã bắt đầu làm lúc {formatDateTimeVn(order.started_at)}
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setModalDeliveryUrl(order.delivery_url ?? "");
+                            setModalDeliveryNote(order.delivery_note ?? "");
+                            setConfirmModal({ type: "deliver", order });
+                          }}
+                          className="min-h-[46px] rounded-2xl bg-[var(--brand-a4)] px-5 text-sm font-extrabold text-[var(--brand-ink)] hover:bg-white"
+                        >
+                          <Send className="h-4 w-4" />
+                          <span>Xác nhận đã xong</span>
+                        </Button>
                       </div>
-                      <Button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => {
-                          setModalDeliveryUrl(order.delivery_url ?? "");
-                          setModalDeliveryNote(order.delivery_note ?? "");
-                          setConfirmModal({ type: "deliver", order });
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleSendOrderProgress(order.id);
                         }}
-                        className="min-h-[46px] rounded-2xl bg-[var(--brand-a4)] px-5 text-sm font-extrabold text-[var(--brand-ink)] hover:bg-white"
+                        className="rounded-xl border border-indigo-400/25 bg-black/25 p-3"
                       >
-                        <Send className="h-4 w-4" />
-                        <span>Xác nhận đã xong</span>
-                      </Button>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-indigo-200">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Mail className="h-3.5 w-3.5 text-[var(--brand-a4)]" />
+                            Gửi báo cáo tiến độ qua email &amp; timeline
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {[30, 50, 70, 90].map((pct) => {
+                              const active =
+                                (progressPercentDrafts[order.id] ?? null) === pct;
+                              return (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() =>
+                                    setProgressPercentDrafts((prev) => ({
+                                      ...prev,
+                                      [order.id]: active ? null : pct,
+                                    }))
+                                  }
+                                  className={cn(
+                                    "rounded-md border px-2 py-0.5 text-[10px] font-bold transition-colors",
+                                    active
+                                      ? "border-[var(--brand-a4)] bg-[var(--brand-a4)] text-[var(--brand-ink)]"
+                                      : "border-white/15 bg-white/[0.05] text-white/80 hover:bg-white/15",
+                                  )}
+                                >
+                                  {pct}%
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <Input
+                            type="text"
+                            value={progressDrafts[order.id] ?? ""}
+                            onChange={(e) =>
+                              setProgressDrafts((prev) => ({
+                                ...prev,
+                                [order.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="VD: Đã xong 50% bố cục slide, đang hoàn thiện biểu đồ & hiệu ứng..."
+                            className="h-9 rounded-xl border-indigo-400/25 bg-white/[0.05] text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+                          />
+                          <Button
+                            type="submit"
+                            disabled={
+                              busyProgressOrderId === order.id ||
+                              !(progressDrafts[order.id] ?? "").trim()
+                            }
+                            className="h-9 shrink-0 rounded-xl bg-indigo-400 px-3.5 text-xs font-extrabold text-[#070A1A] hover:bg-indigo-300"
+                          >
+                            {busyProgressOrderId === order.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Mail className="h-3.5 w-3.5" />
+                            )}
+                            <span>Báo tiến độ</span>
+                          </Button>
+                        </div>
+                      </form>
                     </div>
                   )}
 

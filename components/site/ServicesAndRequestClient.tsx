@@ -809,6 +809,15 @@ export function ServicesAndRequestClient({
                     </>
                   )}
                 </Button>
+
+                <p className="text-center text-xs leading-relaxed text-[var(--brand-mu)]">
+                  Báo giá, tiến độ và hoàn thành đơn sẽ được gửi qua email (
+                  <span className="font-mono text-[var(--brand-a4)]">
+                    3dslidestudio@gmail.com
+                  </span>
+                  ). Nếu không thấy mail, bạn nhớ kiểm tra thêm mục{" "}
+                  <strong className="text-white">Thư rác (Spam)</strong> nhé!
+                </p>
               </form>
             </div>
           </ScrollReveal>

@@ -10,6 +10,7 @@ import {
   Copy,
   Loader2,
   LogIn,
+  Mail,
   Minus,
   Plus,
   QrCode,
@@ -348,6 +349,17 @@ export function CartDrawer() {
                         đơn <strong>{activePayment.paymentCode}</strong>. Nhóm sẽ
                         liên hệ triển khai ngay cho bạn.
                       </p>
+                      <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-left text-xs leading-relaxed text-amber-100">
+                        <Mail className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                        <span>
+                          Tiến độ và link hoàn thành đơn sẽ được gửi qua email (
+                          <span className="font-mono text-amber-200">
+                            3dslidestudio@gmail.com
+                          </span>
+                          ). Vui lòng kiểm tra cả <strong>Thư rác (Spam)</strong>{" "}
+                          nếu chưa thấy mail nhé!
+                        </span>
+                      </div>
                       <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
                         {userEmail && (
                           <Link
@@ -381,10 +393,11 @@ export function CartDrawer() {
                       {activePayment.publicToken && (
                         <div className="space-y-2.5 rounded-2xl border border-[var(--brand-a4)]/40 bg-[rgba(169,155,255,0.12)] p-3.5 text-xs">
                           <p className="leading-relaxed text-white">
-                            Vui lòng <strong>lưu lại trang theo dõi</strong> và
-                            kiểm tra web thường xuyên để biết tiến độ đơn hàng.
-                            Chúng mình cập nhật trực tiếp tại đây, không nhắn
-                            tin từng bước.
+                            Vui lòng <strong>lưu lại trang theo dõi</strong> để
+                            xem tiến độ đơn hàng. Nhóm cũng tự động gửi{" "}
+                            <strong>mail báo tiến độ &amp; hoàn thành đơn</strong>{" "}
+                            — nhớ kiểm tra cả <strong>Thư rác (Spam)</strong> nếu
+                            chưa thấy email nhé!
                           </p>
                           <div className="flex flex-wrap gap-2">
                             <button

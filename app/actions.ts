@@ -6,6 +6,7 @@ import {
   extractEmailAddress,
   sendOrderDeliveredEmail,
   sendOrderPaidEmail,
+  sendOrderProgressEmail,
   sendQuoteReadyEmail,
 } from "@/lib/email";
 import { getMaintenanceStatus } from "@/lib/maintenance";
@@ -928,7 +929,7 @@ export async function startOrderWorkAction(
   const { data: order, error: findErr } = await db
     .from("cart_orders")
     .select(
-      "id, payment_code, customer_name, payment_status, fulfillment_status, assigned_to",
+      "id, payment_code, public_token, user_id, customer_name, contact, payment_status, fulfillment_status, assigned_to",
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -992,10 +993,128 @@ export async function startOrderWorkAction(
     startedBy: `${finalAssignee} (phụ trách trọn gói)`,
   });
 
+  // Auto-notify customer via Email that work has started
+  let startedProfileEmail: string | null = null;
+  if (order.user_id) {
+    const { data: prof } = await db
+      .from("profiles")
+      .select("email")
+      .eq("id", order.user_id)
+      .maybeSingle();
+    startedProfileEmail = (prof?.email as string | null) ?? null;
+  }
+  await sendOrderProgressEmail({
+    to: extractEmailAddress(order.contact, startedProfileEmail),
+    customerName: order.customer_name,
+    paymentCode: order.payment_code,
+    progressMessage: `Thành viên ${finalAssignee} đã tiếp nhận và bắt đầu thực hiện đơn hàng của bạn. Chúng mình sẽ tiếp tục cập nhật tiến độ và gửi bài đúng hẹn.`,
+    percent: 15,
+    assignedTo: finalAssignee,
+    publicToken: (order.public_token as string | null) ?? null,
+  });
+
   return {
     ok: true,
     assignedTo: finalAssignee,
     message: `${finalAssignee} đã bắt đầu làm trọn gói đơn ${order.payment_code}!`,
+  };
+}
+
+export async function sendOrderProgressUpdateAction(params: {
+  orderId: string;
+  progressMessage: string;
+  percent?: number | null;
+}): Promise<{ ok: boolean; message: string; emailed?: boolean }> {
+  if (!z.string().uuid().safeParse(params.orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const cleanMsg = params.progressMessage.trim().slice(0, 1000);
+  if (cleanMsg.length < 2) {
+    return { ok: false, message: "Vui lòng nhập nội dung báo cáo tiến độ." };
+  }
+
+  const cleanPercent =
+    typeof params.percent === "number" &&
+    Number.isFinite(params.percent) &&
+    params.percent >= 0 &&
+    params.percent <= 100
+      ? Math.round(params.percent)
+      : null;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Bạn không có quyền gửi báo cáo tiến độ." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: order, error: findErr } = await db
+    .from("cart_orders")
+    .select(
+      "id, payment_code, public_token, user_id, customer_name, contact, assigned_to",
+    )
+    .eq("id", params.orderId)
+    .maybeSingle();
+
+  if (findErr || !order) {
+    return { ok: false, message: "Không tìm thấy đơn hàng." };
+  }
+
+  const eventText =
+    cleanPercent !== null ? `[${cleanPercent}%] ${cleanMsg}` : cleanMsg;
+
+  await db
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "progress",
+      message: eventText,
+      actor_id: user.id,
+    })
+    .then(() => undefined, () => undefined);
+
+  let profileEmail: string | null = null;
+  if (order.user_id) {
+    const { data: prof } = await db
+      .from("profiles")
+      .select("email")
+      .eq("id", order.user_id)
+      .maybeSingle();
+    profileEmail = (prof?.email as string | null) ?? null;
+  }
+
+  const recipient = extractEmailAddress(order.contact, profileEmail);
+  const emailed = recipient
+    ? await sendOrderProgressEmail({
+        to: recipient,
+        customerName: order.customer_name,
+        paymentCode: order.payment_code,
+        progressMessage: cleanMsg,
+        percent: cleanPercent,
+        assignedTo: (order.assigned_to as string | null) ?? null,
+        publicToken: (order.public_token as string | null) ?? null,
+      })
+    : false;
+
+  if (!recipient) {
+    return {
+      ok: true,
+      emailed: false,
+      message: `Đã lưu tiến độ lên đơn ${order.payment_code} (đơn chưa có địa chỉ email khách để gửi mail).`,
+    };
+  }
+
+  return {
+    ok: true,
+    emailed,
+    message: emailed
+      ? `Đã gửi báo cáo tiến độ cho đơn ${order.payment_code} tới ${recipient}!`
+      : `Đã lưu tiến độ lên đơn ${order.payment_code} (chưa gửi được email — kiểm tra GMAIL_APP_PASSWORD).`,
   };
 }
 

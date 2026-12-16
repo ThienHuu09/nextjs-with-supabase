@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Mail,
   Package,
   QrCode,
   Sparkles,
@@ -135,6 +136,19 @@ export function OrderHistoryClient({
             Tài khoản: <span className="text-white">{userEmail}</span>
           </p>
         </div>
+      </div>
+
+      {/* Email & Spam-check Notice */}
+      <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100">
+        <Mail className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+        <p>
+          <strong>Lưu ý nhận thông báo qua email:</strong> Nhóm sẽ tự động gửi
+          email báo giá, xác nhận thanh toán,{" "}
+          <strong>báo cáo tiến độ và hoàn thành đơn</strong> từ{" "}
+          <span className="font-mono text-amber-200">3dslidestudio@gmail.com</span>.
+          Nếu chưa thấy mail, bạn nhớ kiểm tra cả mục{" "}
+          <strong>Thư rác (Spam / Junk)</strong> nhé!
+        </p>
       </div>
 
       {/* Section 1: Cart Orders */}

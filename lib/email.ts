@@ -180,6 +180,65 @@ export async function sendOrderPaidEmail(params: {
   });
 }
 
+export async function sendOrderProgressEmail(params: {
+  to: string | null;
+  customerName: string;
+  paymentCode: string;
+  progressMessage: string;
+  percent?: number | null;
+  assignedTo?: string | null;
+  publicToken?: string | null;
+}): Promise<boolean> {
+  const trackUrl = params.publicToken
+    ? `${SITE_URL}/don-hang/${params.publicToken}`
+    : `${SITE_URL}/don-hang`;
+
+  const pct =
+    typeof params.percent === "number" &&
+    Number.isFinite(params.percent) &&
+    params.percent >= 0 &&
+    params.percent <= 100
+      ? Math.round(params.percent)
+      : null;
+
+  const progressBarHtml =
+    pct !== null
+      ? `
+        <div style="margin:14px 0 18px;">
+          <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#C9C1FF;margin-bottom:6px;">
+            <span>Tiến độ hoàn thiện</span>
+            <span>${pct}%</span>
+          </div>
+          <div style="width:100%;height:10px;border-radius:999px;background:rgba(255,255,255,0.12);overflow:hidden;">
+            <div style="width:${pct}%;height:100%;border-radius:999px;background:linear-gradient(90deg,#7C6CFF,#C9C1FF);"></div>
+          </div>
+        </div>
+      `
+      : "";
+
+  const assigneeHtml = params.assignedTo
+    ? `<p style="font-size:13px;color:#B7B2E6;">Thành viên phụ trách: <strong style="color:#FFFFFF;">${escapeHtml(params.assignedTo)}</strong></p>`
+    : "";
+
+  return sendStudioEmail({
+    to: params.to,
+    subject: `[3D&Slide Studio] Cập nhật tiến độ đơn ${params.paymentCode}${pct !== null ? ` (${pct}%)` : ""}`,
+    html: renderEmailShell({
+      badge: pct !== null ? `TIẾN ĐỘ ${pct}%` : "CẬP NHẬT TIẾN ĐỘ",
+      heading: `Cập nhật tiến độ đơn ${params.paymentCode}`,
+      bodyHtml: `
+        <p>Chào <strong>${escapeHtml(params.customerName)}</strong>, nhóm gửi bạn cập nhật mới nhất cho đơn hàng <strong>${escapeHtml(params.paymentCode)}</strong>:</p>
+        ${progressBarHtml}
+        <p style="padding:14px;border-radius:12px;background:rgba(255,255,255,0.06);border:1px solid rgba(169,155,255,0.25);color:#FFFFFF;">${escapeHtml(params.progressMessage)}</p>
+        ${assigneeHtml}
+        <p style="font-size:13px;color:#B7B2E6;">Bạn có thể nhấn nút bên dưới để xem chi tiết tiến độ hoặc nhắn trực tiếp cho nhóm trên trang đơn hàng.</p>
+      `,
+      ctaLabel: "Xem tiến độ đơn hàng →",
+      ctaHref: trackUrl,
+    }),
+  });
+}
+
 export async function sendOrderDeliveredEmail(params: {
   to: string | null;
   customerName: string;

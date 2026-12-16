@@ -11,6 +11,7 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Mail,
   MessageCircle,
   Send,
   ShieldCheck,
@@ -241,9 +242,9 @@ export function PublicOrderTimelineClient({
         <div className="flex items-start gap-3">
           <BookmarkCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--brand-a4)]" />
           <p className="text-xs leading-relaxed text-white sm:text-sm">
-            Vui lòng <strong>lưu lại trang này</strong> và kiểm tra web thường
-            xuyên để biết tiến độ đơn hàng. Chúng mình cập nhật trực tiếp tại
-            đây, không nhắn tin từng bước.
+            Vui lòng <strong>lưu lại trang này</strong> để theo dõi tiến độ đơn
+            hàng trực tiếp. Hệ thống cũng tự động gửi{" "}
+            <strong>báo cáo tiến độ và link hoàn thành đơn qua email</strong>.
           </p>
         </div>
         <Button
@@ -263,6 +264,18 @@ export function PublicOrderTimelineClient({
             </>
           )}
         </Button>
+      </div>
+
+      {/* Email & Spam-check Notice */}
+      <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100">
+        <Mail className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+        <p>
+          <strong>Lưu ý kiểm tra email:</strong> Nếu không thấy email báo tiến
+          độ hoặc hoàn thành đơn từ{" "}
+          <span className="font-mono text-amber-200">3dslidestudio@gmail.com</span>,
+          vui lòng kiểm tra thêm mục <strong>Thư rác (Spam / Junk)</strong> hoặc{" "}
+          <strong>Quảng cáo</strong> nhé!
+        </p>
       </div>
 
       {/* Order Header Card */}
