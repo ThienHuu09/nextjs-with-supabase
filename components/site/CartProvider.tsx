@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { CartItem } from "@/lib/types";
+import type { CartItem, Print3dCartConfig } from "@/lib/types";
 
 export interface ActivePaymentInfo {
   paymentCode: string;
@@ -31,6 +31,8 @@ interface AddToCartInput {
   addonsTotalVnd: number;
   isRush: boolean;
   rushMultiplier: number;
+  quantity?: number;
+  print3d?: Print3dCartConfig;
 }
 
 interface CartContextValue {
@@ -66,7 +68,11 @@ function makeCartItemId(
   serviceId: string,
   addonIds: string[],
   isRush: boolean,
+  print3d?: Print3dCartConfig,
 ): string {
+  if (print3d) {
+    return `print3d::${print3d.fileName}::${print3d.materialId}::${print3d.color}::${print3d.infill}::${print3d.layerHeight}::${print3d.weightGrams}`;
+  }
   const sortedAddons = [...addonIds].sort().join(",");
   return `${serviceId}::${sortedAddons}::${isRush ? "rush" : "std"}`;
 }
@@ -108,17 +114,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const closeCart = useCallback(() => setIsOpen(false), []);
 
   const addItem = useCallback((input: AddToCartInput) => {
+    const addQty = Math.max(1, Math.min(20, input.quantity ?? 1));
     const cartItemId = makeCartItemId(
       input.serviceId,
       input.addonIds,
       input.isRush,
+      input.print3d,
     );
     setItems((prev) => {
       const existing = prev.find((i) => i.cartItemId === cartItemId);
       if (existing) {
         return prev.map((i) =>
           i.cartItemId === cartItemId
-            ? { ...i, quantity: Math.min(20, i.quantity + 1) }
+            ? { ...i, quantity: Math.min(20, i.quantity + addQty) }
             : i,
         );
       }
@@ -126,8 +134,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
         ...prev,
         {
           cartItemId,
-          ...input,
-          quantity: 1,
+          serviceId: input.serviceId,
+          serviceName: input.serviceName,
+          basePriceVnd: input.basePriceVnd,
+          addonIds: input.addonIds,
+          addonNames: input.addonNames,
+          addonsTotalVnd: input.addonsTotalVnd,
+          isRush: input.isRush,
+          rushMultiplier: input.rushMultiplier,
+          quantity: addQty,
+          print3d: input.print3d,
         },
       ];
     });

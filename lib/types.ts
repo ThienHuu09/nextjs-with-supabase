@@ -56,6 +56,18 @@ export interface ServiceWithAddons extends Service {
   addons: ServiceAddon[];
 }
 
+export interface Print3dCartConfig {
+  materialId: "pla" | "petg" | "abs" | "tpu";
+  color: string;
+  infill: number;
+  layerHeight: number;
+  weightGrams: number;
+  fileName: string;
+  fileUrl?: string | null;
+  fileSize?: number;
+  dimensionsMm?: { x: number; y: number; z: number } | null;
+}
+
 export interface CartItem {
   cartItemId: string;
   serviceId: string;
@@ -67,6 +79,7 @@ export interface CartItem {
   isRush: boolean;
   rushMultiplier: number;
   quantity: number;
+  print3d?: Print3dCartConfig;
 }
 
 export type PaymentStatus = "pending" | "paid" | "expired" | "cancelled";

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   ArrowRight,
@@ -427,6 +428,22 @@ export function ServicesAndRequestClient({
                               </>
                             )}
                           </Button>
+                        ) : service.slug === "cad-3d" ? (
+                          <div className="space-y-2">
+                            <Link
+                              href="/in-3d?service=print_3d"
+                              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[var(--brand-a1)] to-[var(--brand-a2)] px-4 text-sm font-bold text-white shadow-[0_8px_24px_-8px_var(--brand-glow)] transition-all hover:brightness-110"
+                            >
+                              <span>Đặt in 3D &amp; Tính giá tự động</span>
+                              <ArrowRight className="h-4 w-4" />
+                            </Link>
+                            <Link
+                              href="/in-3d?service=design_3d"
+                              className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--brand-line)] bg-[rgba(169,155,255,0.1)] px-4 text-xs font-bold text-[var(--brand-a4)] transition-all hover:border-[var(--brand-a4)] hover:bg-[var(--brand-a4)] hover:text-[var(--brand-ink)]"
+                            >
+                              <span>Yêu cầu thiết kế file 3D</span>
+                            </Link>
+                          </div>
                         ) : (
                           <Button
                             type="button"

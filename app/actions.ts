@@ -20,6 +20,10 @@ import {
   notifySupportQuestion,
 } from "@/lib/discord";
 import { PREVIEW_SERVICES } from "@/lib/preview-data";
+import {
+  computePrint3dUnitPriceVnd,
+  PRINT_3D_MATERIAL_MAP,
+} from "@/lib/print-3d";
 import { buildSepayQrUrl, generatePaymentCode, getSepayConfig } from "@/lib/sepay";
 import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -284,11 +288,41 @@ export async function submitRequestAction(
 // CART ORDER + SEPAY QR CHECKOUT ACTION
 // ============================================================
 
+const print3dItemSchema = z.object({
+  materialId: z.enum(["pla", "petg", "abs", "tpu"]),
+  color: z.string().trim().min(1).max(60),
+  infill: z.number().int().min(5).max(100),
+  layerHeight: z.number().min(0.08).max(0.4),
+  weightGrams: z.number().min(1).max(20000),
+  fileName: z.string().trim().min(1).max(200),
+  fileUrl: z
+    .string()
+    .url()
+    .refine((u) => isAllowedAttachmentUrl(u), {
+      message: "Đường dẫn file 3D không hợp lệ.",
+    })
+    .optional()
+    .nullable(),
+  fileSize: z.number().nonnegative().max(50 * 1024 * 1024).optional(),
+  dimensionsMm: z
+    .object({
+      x: z.number().nonnegative(),
+      y: z.number().nonnegative(),
+      z: z.number().nonnegative(),
+    })
+    .optional()
+    .nullable(),
+});
+
 const cartOrderItemSchema = z.object({
-  serviceId: z.string().uuid("Gói dịch vụ không hợp lệ."),
+  serviceId: z.union([
+    z.literal("print-3d"),
+    z.string().uuid("Gói dịch vụ không hợp lệ."),
+  ]),
   addonIds: z.array(z.string().uuid()).default([]),
   isRush: z.boolean().default(false),
   quantity: z.number().int().min(1).max(20),
+  print3d: print3dItemSchema.optional(),
 });
 
 const attachmentSchema = z.object({
@@ -299,7 +333,7 @@ const attachmentSchema = z.object({
     .refine((u) => isAllowedAttachmentUrl(u), {
       message: "Đường dẫn tệp đính kèm không hợp lệ.",
     }),
-  size: z.number().nonnegative().max(10 * 1024 * 1024),
+  size: z.number().nonnegative().max(50 * 1024 * 1024),
 });
 
 const createCartOrderSchema = z.object({
@@ -388,6 +422,14 @@ export async function createCartOrderAction(
   if (!hasEnvVars) {
     let previewTotal = 0;
     for (const item of parsed.data.items) {
+      if (item.serviceId === "print-3d" && item.print3d) {
+        previewTotal +=
+          computePrint3dUnitPriceVnd(
+            item.print3d.materialId,
+            item.print3d.weightGrams,
+          ) * item.quantity;
+        continue;
+      }
       const svc = PREVIEW_SERVICES.find((s) => s.id === item.serviceId);
       if (!svc || svc.price_type !== "fixed" || svc.price_vnd === null) {
         return {
@@ -449,21 +491,39 @@ export async function createCartOrderAction(
     };
   }
 
-  const serviceIds = Array.from(
-    new Set(parsed.data.items.map((item) => item.serviceId)),
+  const standardServiceIds = Array.from(
+    new Set(
+      parsed.data.items
+        .map((item) => item.serviceId)
+        .filter((id) => id !== "print-3d"),
+    ),
+  );
+  const hasPrint3dItems = parsed.data.items.some(
+    (item) => item.serviceId === "print-3d",
   );
 
-  const [servicesRes, addonsRes] = await Promise.all([
-    supabase
-      .from("services")
-      .select("id, name, price_type, price_vnd, allows_rush, rush_multiplier")
-      .eq("is_active", true)
-      .in("id", serviceIds),
-    supabase
-      .from("service_addons")
-      .select("id, service_id, name, price_vnd")
-      .eq("is_active", true)
-      .in("service_id", serviceIds),
+  const [servicesRes, addonsRes, cad3dServiceRes] = await Promise.all([
+    standardServiceIds.length > 0
+      ? supabase
+          .from("services")
+          .select("id, name, price_type, price_vnd, allows_rush, rush_multiplier")
+          .eq("is_active", true)
+          .in("id", standardServiceIds)
+      : Promise.resolve({ data: [], error: null }),
+    standardServiceIds.length > 0
+      ? supabase
+          .from("service_addons")
+          .select("id, service_id, name, price_vnd")
+          .eq("is_active", true)
+          .in("service_id", standardServiceIds)
+      : Promise.resolve({ data: [], error: null }),
+    hasPrint3dItems
+      ? supabase
+          .from("services")
+          .select("id")
+          .eq("slug", "cad-3d")
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
 
   if (servicesRes.error || !servicesRes.data) {
@@ -472,6 +532,10 @@ export async function createCartOrderAction(
       message: "Không thể tải bảng giá từ hệ thống. Vui lòng thử lại.",
     };
   }
+
+  const fallbackPrint3dServiceId =
+    (cad3dServiceRes.data?.id as string | undefined) ||
+    "51b8ec6f-66aa-4d18-a02b-2599db6f12ca";
 
   const serviceMap = new Map(servicesRes.data.map((s) => [s.id, s]));
   const addonsByService = new Map<
@@ -496,9 +560,60 @@ export async function createCartOrderAction(
     line_total_vnd: number;
   }> = [];
 
+  const mergedAttachments = [...parsed.data.attachments];
   let totalVnd = 0;
 
   for (const item of parsed.data.items) {
+    if (item.serviceId === "print-3d") {
+      const cfg = item.print3d;
+      if (!cfg) {
+        return {
+          status: "error",
+          message: "Thiếu thông số mô hình in 3D. Vui lòng cấu hình lại.",
+        };
+      }
+      const mat = PRINT_3D_MATERIAL_MAP[cfg.materialId];
+      const unitPrice = computePrint3dUnitPriceVnd(
+        cfg.materialId,
+        cfg.weightGrams,
+      );
+      const lineTotal = unitPrice * item.quantity;
+      const dimLabel = cfg.dimensionsMm
+        ? `${cfg.dimensionsMm.x}×${cfg.dimensionsMm.y}×${cfg.dimensionsMm.z}mm`
+        : null;
+
+      totalVnd += lineTotal;
+      computedItems.push({
+        service_id: fallbackPrint3dServiceId,
+        service_name: `In 3D: ${cfg.fileName}`,
+        addon_ids: [],
+        addon_names: [
+          `${mat.name} (${new Intl.NumberFormat("vi-VN").format(mat.pricePerGram)}đ/g)`,
+          `Màu: ${cfg.color}`,
+          `Infill ${cfg.infill}%`,
+          `Lớp ${cfg.layerHeight.toFixed(2)}mm`,
+          `~${cfg.weightGrams}g`,
+          ...(dimLabel ? [dimLabel] : []),
+        ],
+        is_rush: false,
+        quantity: item.quantity,
+        unit_price_vnd: unitPrice,
+        line_total_vnd: lineTotal,
+      });
+
+      if (
+        cfg.fileUrl &&
+        !mergedAttachments.some((a) => a.url === cfg.fileUrl)
+      ) {
+        mergedAttachments.push({
+          name: cfg.fileName,
+          url: cfg.fileUrl,
+          size: cfg.fileSize ?? 0,
+        });
+      }
+      continue;
+    }
+
     const svc = serviceMap.get(item.serviceId);
     if (!svc || svc.price_type !== "fixed" || svc.price_vnd === null) {
       return {
@@ -612,7 +727,7 @@ export async function createCartOrderAction(
     discount_vnd: appliedDiscountVnd,
     payment_status: "pending",
     fulfillment_status: "waiting_payment",
-    attachment_urls: parsed.data.attachments,
+    attachment_urls: mergedAttachments,
   });
 
   // Fallback if voucher columns haven't been added by migration yet
@@ -629,7 +744,7 @@ export async function createCartOrderAction(
       total_vnd: totalVnd,
       payment_status: "pending",
       fulfillment_status: "waiting_payment",
-      attachment_urls: parsed.data.attachments,
+      attachment_urls: mergedAttachments,
     });
     orderError = retryVoucher.error;
   }

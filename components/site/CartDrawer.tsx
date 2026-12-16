@@ -197,6 +197,7 @@ export function CartDrawer() {
           addonIds: item.addonIds,
           isRush: item.isRush,
           quantity: item.quantity,
+          print3d: item.print3d,
         })),
       });
 

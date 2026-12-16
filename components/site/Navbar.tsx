@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Box,
   Instagram,
   Layers,
   LayoutGrid,
@@ -27,6 +28,7 @@ const NAV_ITEMS = [
     icon: LayoutGrid,
   },
   { id: "dich-vu", href: "/#dich-vu", label: "Dịch vụ & Giá", icon: Layers },
+  { id: "in-3d", href: "/in-3d", label: "In & Thiết kế 3D", icon: Box },
   { id: "gui-yeu-cau", href: "/#gui-yeu-cau", label: "Gửi yêu cầu", icon: Send },
 ];
 
