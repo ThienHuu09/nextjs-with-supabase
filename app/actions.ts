@@ -2071,3 +2071,55 @@ export async function deleteVoucherAction(
 
   return { ok: true, message: "Đã xóa voucher." };
 }
+
+const ALLOWED_WEATHER_THEMES = new Set([
+  "auto",
+  "off",
+  "tet",
+  "mid_autumn",
+  "halloween",
+  "christmas",
+  "vn_holiday",
+  "winter",
+  "autumn",
+  "spring",
+  "summer",
+]);
+
+export async function updateWeatherThemeAction(
+  theme: string,
+): Promise<{ ok: boolean; message: string; theme?: string }> {
+  if (!ALLOWED_WEATHER_THEMES.has(theme)) {
+    return { ok: false, message: "Chủ đề thời tiết / sự kiện không hợp lệ." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return {
+      ok: false,
+      message: "Chỉ Quản trị viên mới có quyền điều chỉnh hiệu ứng thời tiết.",
+    };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+  const { error } = await db
+    .from("studio_admin_stats")
+    .upsert({ id: 1, weather_theme: theme }, { onConflict: "id" });
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể lưu chủ đề thời tiết (${error.code || "DB_ERROR"}). Hãy chắc chắn đã chạy migration weather_theme.`,
+    };
+  }
+
+  return {
+    ok: true,
+    theme,
+    message: "Đã cập nhật hiệu ứng thời tiết / sự kiện cho toàn bộ website!",
+  };
+}

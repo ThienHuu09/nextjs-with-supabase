@@ -6,6 +6,10 @@ import { AdminDashboardClient } from "@/components/site/AdminDashboardClient";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { isAdminEmail } from "@/lib/admin-auth";
+import {
+  isValidWeatherThemeSetting,
+  type WeatherThemeSetting,
+} from "@/lib/seasonal-theme";
 import { createAdminClient, hasAdminClientConfig } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -76,7 +80,7 @@ async function AdminLoader() {
       db
         .from("studio_admin_stats")
         .select(
-          "revenue_reset_at, delivered_count_override, maintenance_mode, maintenance_message",
+          "revenue_reset_at, delivered_count_override, maintenance_mode, maintenance_message, weather_theme",
         )
         .eq("id", 1)
         .maybeSingle(),
@@ -106,14 +110,34 @@ async function AdminLoader() {
 
   const supportMessages = (messagesRes.data ?? []) as SupportMessage[];
   const vouchers = (vouchersRes.error ? [] : (vouchersRes.data ?? [])) as Voucher[];
-  const statsRow = statsRes.data as
+  let statsData = statsRes.data as
     | {
         revenue_reset_at: string | null;
         delivered_count_override: number | null;
         maintenance_mode: boolean | null;
         maintenance_message: string | null;
+        weather_theme?: string | null;
       }
     | null;
+
+  if (statsRes.error && statsRes.error.message?.includes("weather_theme")) {
+    const fallbackStats = await db
+      .from("studio_admin_stats")
+      .select(
+        "revenue_reset_at, delivered_count_override, maintenance_mode, maintenance_message",
+      )
+      .eq("id", 1)
+      .maybeSingle();
+    statsData = fallbackStats.data as typeof statsData;
+  }
+
+  const statsRow = statsData;
+
+  const weatherTheme: WeatherThemeSetting = isValidWeatherThemeSetting(
+    statsRow?.weather_theme,
+  )
+    ? statsRow.weather_theme
+    : "auto";
 
   return (
     <AdminDashboardClient
@@ -122,6 +146,7 @@ async function AdminLoader() {
       requests={requests}
       supportMessages={supportMessages}
       vouchers={vouchers}
+      initialWeatherTheme={weatherTheme}
       initialStats={{
         revenueResetAt: statsRow?.revenue_reset_at ?? null,
         deliveredCountOverride: statsRow?.delivered_count_override ?? null,

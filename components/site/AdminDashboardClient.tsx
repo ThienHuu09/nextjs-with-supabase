@@ -54,7 +54,9 @@ import type {
   SupportMessage,
   Voucher,
 } from "@/lib/types";
+import type { WeatherThemeSetting } from "@/lib/seasonal-theme";
 import { AdminVouchersPanel } from "./AdminVouchersPanel";
+import { AdminWeatherPanel } from "./AdminWeatherPanel";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -159,6 +161,7 @@ export function AdminDashboardClient({
   requests: initialRequests,
   supportMessages: initialSupportMessages,
   vouchers: initialVouchers = [],
+  initialWeatherTheme = "auto",
   initialStats,
 }: {
   adminEmail: string;
@@ -166,6 +169,7 @@ export function AdminDashboardClient({
   requests: CustomerRequest[];
   supportMessages: SupportMessage[];
   vouchers?: Voucher[];
+  initialWeatherTheme?: WeatherThemeSetting;
   initialStats: {
     revenueResetAt: string | null;
     deliveredCountOverride: number | null;
@@ -899,6 +903,9 @@ export function AdminDashboardClient({
           )}
         </div>
       </div>
+
+      {/* Weather & Festival Theme Controller (Admin-only) */}
+      <AdminWeatherPanel initialTheme={initialWeatherTheme} />
 
       {/* Vouchers Management (Admin-only) */}
       <AdminVouchersPanel initialVouchers={initialVouchers} />
