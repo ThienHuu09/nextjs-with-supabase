@@ -2,7 +2,14 @@
 
 import { z } from "zod";
 import { isAdminEmail } from "@/lib/admin-auth";
+import {
+  extractEmailAddress,
+  sendOrderDeliveredEmail,
+  sendOrderPaidEmail,
+  sendQuoteReadyEmail,
+} from "@/lib/email";
 import { getMaintenanceStatus } from "@/lib/maintenance";
+import { getRushStatus } from "@/lib/rush-status";
 import {
   notifyCustomerTransferred,
   notifyNewQuoteRequest,
@@ -136,8 +143,9 @@ export async function submitRequestAction(
   }
 
   const supabase = await createClient();
-  const [maintenance, { data: { user } }] = await Promise.all([
+  const [maintenance, rushStatus, { data: { user } }] = await Promise.all([
     getMaintenanceStatus(),
+    getRushStatus(),
     supabase.auth.getUser(),
   ]);
 
@@ -181,6 +189,18 @@ export async function submitRequestAction(
   }
 
   const safeIsRush = service.allows_rush ? parsed.data.is_rush : false;
+
+  if (safeIsRush) {
+    const rushStatus = await getRushStatus();
+    if (rushStatus.rushOrdersPaused) {
+      return {
+        status: "error",
+        message:
+          rushStatus.rushPausedMessage ||
+          "Nhóm đang tạm ngưng nhận đơn gấp trong ngày do lịch quá tải. Vui lòng bỏ chọn Cần gấp trong ngày nhé!",
+      };
+    }
+  }
 
   const rawAttachments = String(formData.get("attachment_urls") ?? "[]");
   let parsedAttachments: Array<{ name: string; url: string; size: number }> = [];
@@ -402,8 +422,9 @@ export async function createCartOrderAction(
   }
 
   const supabase = await createClient();
-  const [maintenance, { data: { user } }] = await Promise.all([
+  const [maintenance, rushStatus, { data: { user } }] = await Promise.all([
     getMaintenanceStatus(),
+    getRushStatus(),
     supabase.auth.getUser(),
   ]);
 
@@ -412,6 +433,18 @@ export async function createCartOrderAction(
       status: "error",
       message:
         "Website hiện đang tạm bảo trì để nâng cấp. Vui lòng quay lại sau nhé!",
+    };
+  }
+
+  if (
+    rushStatus.rushOrdersPaused &&
+    parsed.data.items.some((item) => item.isRush)
+  ) {
+    return {
+      status: "error",
+      message:
+        rushStatus.rushPausedMessage ||
+        "Nhóm hiện đang tạm ngưng nhận đơn gấp trong ngày. Vui lòng bỏ gói Cần gấp trong giỏ hàng và đặt lại nhé!",
     };
   }
 
@@ -774,7 +807,9 @@ export async function confirmOrderPaidAction(orderId: string): Promise<{
 
   const { data: order, error: findErr } = await db
     .from("cart_orders")
-    .select("id, payment_code, customer_name, contact, total_vnd, payment_status")
+    .select(
+      "id, payment_code, public_token, user_id, customer_name, contact, total_vnd, payment_status",
+    )
     .eq("id", orderId)
     .maybeSingle();
 
@@ -836,6 +871,24 @@ export async function confirmOrderPaidAction(orderId: string): Promise<{
     totalVnd: order.total_vnd,
     transferAmount: order.total_vnd,
     txId,
+  });
+
+  // Auto-notify customer via Resend Email (non-blocking)
+  let paidProfileEmail: string | null = null;
+  if (order.user_id) {
+    const { data: prof } = await db
+      .from("profiles")
+      .select("email")
+      .eq("id", order.user_id)
+      .maybeSingle();
+    paidProfileEmail = (prof?.email as string | null) ?? null;
+  }
+  await sendOrderPaidEmail({
+    to: extractEmailAddress(order.contact, paidProfileEmail),
+    customerName: order.customer_name,
+    paymentCode: order.payment_code,
+    totalVnd: order.total_vnd,
+    publicToken: (order.public_token as string | null) ?? null,
   });
 
   return {
@@ -1134,7 +1187,9 @@ export async function deliverOrderAction(params: {
 
   const { data: order, error: findErr } = await db
     .from("cart_orders")
-    .select("id, payment_code, customer_name, contact, fulfillment_status")
+    .select(
+      "id, payment_code, public_token, user_id, customer_name, contact, fulfillment_status",
+    )
     .eq("id", params.orderId)
     .maybeSingle();
 
@@ -1202,6 +1257,25 @@ export async function deliverOrderAction(params: {
     deliveryUrl: trimmedUrl || null,
     deliveryNote: trimmedNote,
     deliveredBy: user.email,
+  });
+
+  // Auto-notify customer via Resend Email with delivery link
+  let deliveredProfileEmail: string | null = null;
+  if (order.user_id) {
+    const { data: prof } = await db
+      .from("profiles")
+      .select("email")
+      .eq("id", order.user_id)
+      .maybeSingle();
+    deliveredProfileEmail = (prof?.email as string | null) ?? null;
+  }
+  await sendOrderDeliveredEmail({
+    to: extractEmailAddress(order.contact, deliveredProfileEmail),
+    customerName: order.customer_name,
+    paymentCode: order.payment_code,
+    deliveryUrl: trimmedUrl || "https://3dslidestudio.vercel.app/don-hang",
+    deliveryNote: trimmedNote,
+    publicToken: (order.public_token as string | null) ?? null,
   });
 
   return {
@@ -1348,7 +1422,7 @@ export async function quoteRequestAction(params: {
 
   const { data: existingReq } = await db
     .from("requests")
-    .select("quote_payment_code")
+    .select("quote_payment_code, customer_name, contact, user_id, service_id")
     .eq("id", params.requestId)
     .maybeSingle();
 
@@ -1380,6 +1454,39 @@ export async function quoteRequestAction(params: {
     .eq("payment_code", paymentCode)
     .eq("payment_status", "pending")
     .then(() => undefined, () => undefined);
+
+  // Auto-notify customer via Resend Email when quote is sent
+  if (existingReq) {
+    let quoteProfileEmail: string | null = null;
+    if (existingReq.user_id) {
+      const { data: prof } = await db
+        .from("profiles")
+        .select("email")
+        .eq("id", existingReq.user_id)
+        .maybeSingle();
+      quoteProfileEmail = (prof?.email as string | null) ?? null;
+    }
+    let serviceName = "Poster / CAD 3D";
+    if (existingReq.service_id) {
+      const { data: svc } = await db
+        .from("services")
+        .select("name")
+        .eq("id", existingReq.service_id)
+        .maybeSingle();
+      if (svc?.name) serviceName = svc.name as string;
+    }
+    await sendQuoteReadyEmail({
+      to: extractEmailAddress(
+        existingReq.contact as string | null,
+        quoteProfileEmail,
+      ),
+      customerName: (existingReq.customer_name as string | null) || "bạn",
+      serviceName,
+      priceVnd: cleanPrice,
+      quoteNote: params.quoteNote?.trim().slice(0, 1000) || null,
+      paymentCode,
+    });
+  }
 
   return {
     ok: true,
@@ -2121,5 +2228,57 @@ export async function updateWeatherThemeAction(
     ok: true,
     theme,
     message: "Đã cập nhật hiệu ứng thời tiết / sự kiện cho toàn bộ website!",
+  };
+}
+
+export async function toggleRushOrdersPausedAction(params: {
+  paused: boolean;
+  message?: string;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  rushOrdersPaused?: boolean;
+  rushPausedMessage?: string | null;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return {
+      ok: false,
+      message: "Chỉ Quản trị viên mới có quyền bật/tắt nhận đơn gấp.",
+    };
+  }
+
+  const cleanMsg = params.message?.trim().slice(0, 300) || null;
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { error } = await db
+    .from("studio_admin_stats")
+    .upsert(
+      {
+        id: 1,
+        rush_orders_paused: params.paused,
+        rush_paused_message: cleanMsg,
+      },
+      { onConflict: "id" },
+    );
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Không thể cập nhật trạng thái đơn gấp (${error.code || "DB_ERROR"}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    rushOrdersPaused: params.paused,
+    rushPausedMessage: cleanMsg,
+    message: params.paused
+      ? "Đã tạm tắt nhận đơn gấp trong ngày!"
+      : "Đã mở lại nhận đơn gấp trong ngày!",
   };
 }

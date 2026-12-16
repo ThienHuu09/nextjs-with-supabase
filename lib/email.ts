@@ -1,0 +1,181 @@
+import { formatVnd } from "@/lib/format";
+
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://3dslidestudio.vercel.app"
+).replace(/\/$/, "");
+
+const FROM_EMAIL =
+  process.env.RESEND_FROM_EMAIL || "3D&Slide Studio <onboarding@resend.dev>";
+
+const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+
+export function extractEmailAddress(
+  ...candidates: Array<string | null | undefined>
+): string | null {
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const match = raw.match(EMAIL_REGEX);
+    if (match?.[0]) return match[0].toLowerCase();
+  }
+  return null;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderEmailShell(opts: {
+  badge: string;
+  heading: string;
+  bodyHtml: string;
+  ctaLabel: string;
+  ctaHref: string;
+}): string {
+  return `<!doctype html>
+<html lang="vi">
+<body style="margin:0;padding:24px;background:#07061A;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#F2F0FF;">
+  <div style="max-width:560px;margin:0 auto;background:#110F33;border:1px solid rgba(169,155,255,0.28);border-radius:20px;padding:28px;">
+    <div style="display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(169,155,255,0.18);color:#C9C1FF;font-size:12px;font-weight:700;letter-spacing:0.04em;">
+      ${escapeHtml(opts.badge)}
+    </div>
+    <h1 style="margin:14px 0 10px;font-size:22px;line-height:1.3;color:#FFFFFF;">
+      ${escapeHtml(opts.heading)}
+    </h1>
+    <div style="font-size:14px;line-height:1.65;color:#D6D2F2;">
+      ${opts.bodyHtml}
+    </div>
+    <div style="margin-top:24px;">
+      <a href="${escapeHtml(opts.ctaHref)}" style="display:inline-block;padding:12px 22px;border-radius:12px;background:#C9C1FF;color:#07061A;font-size:14px;font-weight:800;text-decoration:none;">
+        ${escapeHtml(opts.ctaLabel)}
+      </a>
+    </div>
+    <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid rgba(169,155,255,0.2);font-size:12px;color:#9B96C8;">
+      3D&amp;Slide Studio · Slide, Poster &amp; Bản vẽ CAD 3D · <a href="${SITE_URL}" style="color:#C9C1FF;">${SITE_URL}</a>
+    </p>
+  </div>
+</body>
+</html>`;
+}
+
+async function sendResendEmail(params: {
+  to: string | null;
+  subject: string;
+  html: string;
+}): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey || !params.to) return false;
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: FROM_EMAIL,
+        to: [params.to],
+        subject: params.subject,
+        html: params.html,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function sendOrderPaidEmail(params: {
+  to: string | null;
+  customerName: string;
+  paymentCode: string;
+  totalVnd: number;
+  publicToken?: string | null;
+}): Promise<boolean> {
+  const trackUrl = params.publicToken
+    ? `${SITE_URL}/don-hang/${params.publicToken}`
+    : `${SITE_URL}/don-hang`;
+
+  return sendResendEmail({
+    to: params.to,
+    subject: `[3D&Slide Studio] Đã xác nhận thanh toán đơn ${params.paymentCode}`,
+    html: renderEmailShell({
+      badge: "ĐÃ THANH TOÁN",
+      heading: `Cảm ơn ${params.customerName}, nhóm đã nhận đủ thanh toán!`,
+      bodyHtml: `
+        <p>Đơn hàng <strong>${escapeHtml(params.paymentCode)}</strong> với số tiền <strong>${escapeHtml(formatVnd(params.totalVnd))}</strong> đã được xác nhận thành công.</p>
+        <p>Đội ngũ 3D&amp;Slide Studio sẽ bắt đầu triển khai và cập nhật tiến độ trực tiếp tại link theo dõi bên dưới.</p>
+      `,
+      ctaLabel: "Theo dõi tiến độ đơn hàng →",
+      ctaHref: trackUrl,
+    }),
+  });
+}
+
+export async function sendOrderDeliveredEmail(params: {
+  to: string | null;
+  customerName: string;
+  paymentCode: string;
+  deliveryUrl: string;
+  deliveryNote?: string | null;
+  publicToken?: string | null;
+}): Promise<boolean> {
+  const trackUrl = params.publicToken
+    ? `${SITE_URL}/don-hang/${params.publicToken}`
+    : `${SITE_URL}/don-hang`;
+
+  const noteHtml = params.deliveryNote
+    ? `<p style="padding:12px;border-radius:10px;background:rgba(255,255,255,0.06);"><strong>Ghi chú từ nhóm:</strong> ${escapeHtml(params.deliveryNote)}</p>`
+    : "";
+
+  return sendResendEmail({
+    to: params.to,
+    subject: `[3D&Slide Studio] Đơn ${params.paymentCode} đã hoàn thành & giao bài!`,
+    html: renderEmailShell({
+      badge: "ĐÃ GIAO BÀI",
+      heading: `Bài của bạn (${params.paymentCode}) đã sẵn sàng!`,
+      bodyHtml: `
+        <p>Chào <strong>${escapeHtml(params.customerName)}</strong>, sản phẩm của bạn đã được hoàn thiện.</p>
+        ${noteHtml}
+        <p>Link tải bài trực tiếp: <a href="${escapeHtml(params.deliveryUrl)}" style="color:#C9C1FF;word-break:break-all;">${escapeHtml(params.deliveryUrl)}</a></p>
+        <p style="font-size:13px;color:#A99BFF;">Bảo hành chỉnh sửa miễn phí 1 lần trong vòng 24 giờ kể từ lúc giao bài.</p>
+      `,
+      ctaLabel: "Mở trang đơn hàng & tải bài →",
+      ctaHref: trackUrl,
+    }),
+  });
+}
+
+export async function sendQuoteReadyEmail(params: {
+  to: string | null;
+  customerName: string;
+  serviceName: string;
+  priceVnd: number;
+  quoteNote?: string | null;
+  paymentCode?: string | null;
+}): Promise<boolean> {
+  const noteHtml = params.quoteNote
+    ? `<p style="padding:12px;border-radius:10px;background:rgba(255,255,255,0.06);"><strong>Ghi chú báo giá:</strong> ${escapeHtml(params.quoteNote)}</p>`
+    : "";
+
+  return sendResendEmail({
+    to: params.to,
+    subject: `[3D&Slide Studio] Đã có báo giá cho yêu cầu ${params.serviceName}`,
+    html: renderEmailShell({
+      badge: "BÁO GIÁ MỚI",
+      heading: `Báo giá cho yêu cầu ${params.serviceName}`,
+      bodyHtml: `
+        <p>Chào <strong>${escapeHtml(params.customerName)}</strong>, nhóm đã xem chi tiết yêu cầu của bạn.</p>
+        <p>Mức giá đề xuất: <strong style="font-size:18px;color:#C9C1FF;">${escapeHtml(formatVnd(params.priceVnd))}</strong>${params.paymentCode ? ` (Mã: <strong>${escapeHtml(params.paymentCode)}</strong>)` : ""}.</p>
+        ${noteHtml}
+        <p>Bạn có thể vào mục Đơn hàng để xem chi tiết và quét mã QR thanh toán nếu đồng ý triển khai.</p>
+      `,
+      ctaLabel: "Xem báo giá & thanh toán →",
+      ctaHref: `${SITE_URL}/don-hang`,
+    }),
+  });
+}

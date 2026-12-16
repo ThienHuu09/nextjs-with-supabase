@@ -36,8 +36,12 @@ interface CardConfig {
 
 export function ServicesAndRequestClient({
   services,
+  rushOrdersPaused = false,
+  rushPausedMessage = null,
 }: {
   services: ServiceWithAddons[];
+  rushOrdersPaused?: boolean;
+  rushPausedMessage?: string | null;
 }) {
   const { addItem, openCart, itemCount } = useCart();
 
@@ -234,6 +238,21 @@ export function ServicesAndRequestClient({
             </div>
           </ScrollReveal>
 
+          {rushOrdersPaused && (
+            <div className="mt-6 flex items-start gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/12 px-4 py-3.5 text-sm text-amber-100">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+              <div>
+                <div className="font-bold text-amber-200">
+                  Tạm ngưng nhận đơn gấp trong ngày
+                </div>
+                <p className="mt-0.5 text-xs text-amber-100/85 sm:text-sm">
+                  {rushPausedMessage ||
+                    "Nhóm hiện đang bận lịch học/thi nên tạm ngưng gói Cần gấp trong ngày. Các gói tiêu chuẩn vẫn nhận đặt bình thường!"}
+                </p>
+              </div>
+            </div>
+          )}
+
           {services.length === 0 ? (
             <div className="glass-surface mt-10 rounded-3xl p-8 text-center text-sm text-[var(--brand-mu)]">
               Hiện chưa có dịch vụ nào đang mở.
@@ -344,7 +363,12 @@ export function ServicesAndRequestClient({
                           )}
 
                           {service.allows_rush &&
-                            (isFixed ? (
+                            (rushOrdersPaused ? (
+                              <div className="flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200/90">
+                                <Zap className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                                <span>Tạm ngưng nhận đơn gấp hôm nay</span>
+                              </div>
+                            ) : isFixed ? (
                               <label className="flex min-h-[40px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--brand-line)] bg-[rgba(169,155,255,0.07)] px-3 py-2 text-xs font-semibold text-[var(--brand-a4)] sm:text-sm">
                                 <span className="flex items-center gap-2.5">
                                   <Checkbox
@@ -651,8 +675,8 @@ export function ServicesAndRequestClient({
                   </div>
                 )}
 
-                {/* Cần gấp trong ngày (chỉ hiện khi dịch vụ cho phép) */}
-                {selectedService?.allows_rush && (
+                {/* Cần gấp trong ngày (chỉ hiện khi dịch vụ cho phép & chưa tạm ngưng đơn gấp) */}
+                {selectedService?.allows_rush && !rushOrdersPaused && (
                   <label
                     htmlFor="is_rush"
                     className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[var(--brand-line)] bg-[rgba(169,155,255,0.08)] px-4 py-3 transition-colors hover:border-[var(--brand-a4)]/60"

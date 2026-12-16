@@ -55,6 +55,8 @@ import type {
   Voucher,
 } from "@/lib/types";
 import type { WeatherThemeSetting } from "@/lib/seasonal-theme";
+import { AdminAnalyticsPanel } from "./AdminAnalyticsPanel";
+import { AdminRushPauseCard } from "./AdminRushPauseCard";
 import { AdminVouchersPanel } from "./AdminVouchersPanel";
 import { AdminWeatherPanel } from "./AdminWeatherPanel";
 import { cn } from "@/lib/utils";
@@ -162,6 +164,7 @@ export function AdminDashboardClient({
   supportMessages: initialSupportMessages,
   vouchers: initialVouchers = [],
   initialWeatherTheme = "auto",
+  initialRushStatus = { rushOrdersPaused: false, rushPausedMessage: null },
   initialStats,
 }: {
   adminEmail: string;
@@ -170,6 +173,10 @@ export function AdminDashboardClient({
   supportMessages: SupportMessage[];
   vouchers?: Voucher[];
   initialWeatherTheme?: WeatherThemeSetting;
+  initialRushStatus?: {
+    rushOrdersPaused: boolean;
+    rushPausedMessage: string | null;
+  };
   initialStats: {
     revenueResetAt: string | null;
     deliveredCountOverride: number | null;
@@ -903,6 +910,15 @@ export function AdminDashboardClient({
           )}
         </div>
       </div>
+
+      {/* Rush Orders Pause Toggle (Admin-only) */}
+      <AdminRushPauseCard
+        initialPaused={initialRushStatus.rushOrdersPaused}
+        initialMessage={initialRushStatus.rushPausedMessage}
+      />
+
+      {/* Monthly Revenue & Package Analytics Dashboard */}
+      <AdminAnalyticsPanel orders={orders} />
 
       {/* Weather & Festival Theme Controller (Admin-only) */}
       <AdminWeatherPanel initialTheme={initialWeatherTheme} />

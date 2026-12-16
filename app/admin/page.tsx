@@ -63,14 +63,14 @@ async function AdminLoader() {
           "id, payment_code, public_token, user_id, customer_name, contact, details, deadline, total_vnd, payment_status, fulfillment_status, started_at, delivery_url, delivery_note, delivered_at, warranty_until, assigned_to, internal_note, attachment_urls, sepay_transaction_id, paid_at, created_at, cart_order_items(id, order_id, service_id, service_name, addon_ids, addon_names, is_rush, quantity, unit_price_vnd, line_total_vnd, created_at)",
         )
         .order("created_at", { ascending: false })
-        .limit(100),
+        .limit(500),
       db
         .from("requests")
         .select(
           "id, customer_name, contact, service_id, addon_ids, is_rush, details, deadline, status, attachment_urls, quoted_price_vnd, quote_note, quoted_at, quote_payment_code, created_at",
         )
         .order("created_at", { ascending: false })
-        .limit(100),
+        .limit(500),
       db.from("services").select("id, name"),
       db
         .from("support_messages")
@@ -80,7 +80,7 @@ async function AdminLoader() {
       db
         .from("studio_admin_stats")
         .select(
-          "revenue_reset_at, delivered_count_override, maintenance_mode, maintenance_message, weather_theme",
+          "revenue_reset_at, delivered_count_override, maintenance_mode, maintenance_message, weather_theme, rush_orders_paused, rush_paused_message",
         )
         .eq("id", 1)
         .maybeSingle(),
@@ -90,7 +90,7 @@ async function AdminLoader() {
           "id, code, discount_percent, description, max_uses, used_count, expires_at, is_active, created_by, created_at",
         )
         .order("created_at", { ascending: false })
-        .limit(100),
+        .limit(500),
     ]);
 
   const serviceNameMap = new Map(
@@ -117,10 +117,16 @@ async function AdminLoader() {
         maintenance_mode: boolean | null;
         maintenance_message: string | null;
         weather_theme?: string | null;
+        rush_orders_paused?: boolean | null;
+        rush_paused_message?: string | null;
       }
     | null;
 
-  if (statsRes.error && statsRes.error.message?.includes("weather_theme")) {
+  if (
+    statsRes.error &&
+    (statsRes.error.message?.includes("weather_theme") ||
+      statsRes.error.message?.includes("rush_orders_paused"))
+  ) {
     const fallbackStats = await db
       .from("studio_admin_stats")
       .select(
@@ -147,6 +153,10 @@ async function AdminLoader() {
       supportMessages={supportMessages}
       vouchers={vouchers}
       initialWeatherTheme={weatherTheme}
+      initialRushStatus={{
+        rushOrdersPaused: Boolean(statsRow?.rush_orders_paused),
+        rushPausedMessage: statsRow?.rush_paused_message ?? null,
+      }}
       initialStats={{
         revenueResetAt: statsRow?.revenue_reset_at ?? null,
         deliveredCountOverride: statsRow?.delivered_count_override ?? null,
