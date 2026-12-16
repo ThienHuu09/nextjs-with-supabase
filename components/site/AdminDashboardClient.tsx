@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  Link2,
   Loader2,
   Mail,
   MessageCircle,
@@ -26,8 +27,10 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  Upload,
   UserCheck,
   Wrench,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -61,7 +64,8 @@ import { AdminAnalyticsPanel } from "./AdminAnalyticsPanel";
 import { AdminRushPauseCard } from "./AdminRushPauseCard";
 import { AdminVouchersPanel } from "./AdminVouchersPanel";
 import { AdminWeatherPanel } from "./AdminWeatherPanel";
-import { cn } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
+import { cn, hasEnvVars } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -293,6 +297,81 @@ export function AdminDashboardClient({
   const [modalStartAssignee, setModalStartAssignee] = useState<string>("");
   const [modalDeliveryUrl, setModalDeliveryUrl] = useState("");
   const [modalDeliveryNote, setModalDeliveryNote] = useState("");
+  const [modalDeliveryMode, setModalDeliveryMode] = useState<"link" | "file">(
+    "link",
+  );
+  const [modalDeliveryFile, setModalDeliveryFile] = useState<{
+    name: string;
+    size: number;
+    url: string;
+  } | null>(null);
+  const [uploadingDeliveryFile, setUploadingDeliveryFile] = useState(false);
+  const [deliveryUploadError, setDeliveryUploadError] = useState<string | null>(
+    null,
+  );
+  const deliveryFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleUploadDeliveryFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setDeliveryUploadError(null);
+    if (file.size > 50 * 1024 * 1024) {
+      setDeliveryUploadError(
+        `Tệp "${file.name}" vượt quá 50MB. Với tệp lớn hơn 50MB, bạn hãy up lên Google Drive rồi chọn tab "Dán link" nhé!`,
+      );
+      return;
+    }
+
+    if (!hasEnvVars) {
+      setDeliveryUploadError(
+        "Chưa cấu hình Supabase Storage để tải tệp trực tiếp.",
+      );
+      return;
+    }
+
+    setUploadingDeliveryFile(true);
+    try {
+      const supabase = createClient();
+      const orderCode =
+        confirmModal?.type === "deliver"
+          ? confirmModal.order.payment_code
+          : "ORDER";
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `deliveries/${orderCode}-${Date.now()}-${safeName}`;
+      const { error: uploadErr } = await supabase.storage
+        .from("order-attachments")
+        .upload(path, file, { upsert: false });
+
+      if (uploadErr) {
+        throw new Error(
+          `Không thể tải tệp "${file.name}" (${uploadErr.message}).`,
+        );
+      }
+
+      const { data: pub } = supabase.storage
+        .from("order-attachments")
+        .getPublicUrl(path);
+
+      setModalDeliveryFile({
+        name: file.name,
+        size: file.size,
+        url: pub.publicUrl,
+      });
+      setModalDeliveryUrl(pub.publicUrl);
+    } catch (err: unknown) {
+      setDeliveryUploadError(
+        err instanceof Error
+          ? err.message
+          : "Tải tệp thất bại. Vui lòng thử lại.",
+      );
+    } finally {
+      setUploadingDeliveryFile(false);
+    }
+  };
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -1597,6 +1676,9 @@ export function AdminDashboardClient({
                           onClick={() => {
                             setModalDeliveryUrl(order.delivery_url ?? "");
                             setModalDeliveryNote(order.delivery_note ?? "");
+                            setModalDeliveryMode("link");
+                            setModalDeliveryFile(null);
+                            setDeliveryUploadError(null);
                             setConfirmModal({ type: "deliver", order });
                           }}
                           className="min-h-[46px] rounded-2xl bg-[var(--brand-a4)] px-5 text-sm font-extrabold text-[var(--brand-ink)] hover:bg-white"
@@ -2202,21 +2284,130 @@ export function AdminDashboardClient({
                   </p>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="modal_delivery_url"
-                    className="text-xs font-semibold text-white"
-                  >
-                    Link giao file (không bắt buộc)
-                  </Label>
-                  <Input
-                    id="modal_delivery_url"
-                    type="url"
-                    value={modalDeliveryUrl}
-                    onChange={(e) => setModalDeliveryUrl(e.target.value)}
-                    placeholder="https://drive.google.com/... hoặc Canva / HTML / Onshape"
-                    className="h-11 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-sm text-white"
-                  />
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-semibold text-white">
+                      Sản phẩm bàn giao (Link hoặc File — không bắt buộc)
+                    </Label>
+                  </div>
+
+                  {/* Mode Switcher: Link vs Upload File */}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--brand-line)] bg-white/[0.03] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setModalDeliveryMode("link")}
+                      className={cn(
+                        "inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors",
+                        modalDeliveryMode === "link"
+                          ? "bg-[var(--brand-a4)] text-[var(--brand-ink)]"
+                          : "text-[var(--brand-mu)] hover:text-white",
+                      )}
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      <span>Dán link</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalDeliveryMode("file")}
+                      className={cn(
+                        "inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors",
+                        modalDeliveryMode === "file"
+                          ? "bg-[var(--brand-a4)] text-[var(--brand-ink)]"
+                          : "text-[var(--brand-mu)] hover:text-white",
+                      )}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Tải file lên</span>
+                    </button>
+                  </div>
+
+                  {modalDeliveryMode === "link" ? (
+                    <Input
+                      id="modal_delivery_url"
+                      type="url"
+                      value={modalDeliveryUrl}
+                      onChange={(e) => {
+                        setModalDeliveryUrl(e.target.value);
+                        if (modalDeliveryFile && e.target.value !== modalDeliveryFile.url) {
+                          setModalDeliveryFile(null);
+                        }
+                      }}
+                      placeholder="https://drive.google.com/... hoặc Canva / HTML / Onshape"
+                      className="h-11 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-sm text-white"
+                    />
+                  ) : (
+                    <div className="space-y-2">
+                      <input
+                        ref={deliveryFileInputRef}
+                        type="file"
+                        accept=".pptx,.ppt,.pdf,.zip,.rar,.7z,.png,.jpg,.jpeg,.webp,.svg,.html,.stl,.step,.stp,.obj,.f3d,.dwg,.dxf,.doc,.docx,.xls,.xlsx"
+                        onChange={handleUploadDeliveryFile}
+                        className="hidden"
+                      />
+
+                      {modalDeliveryFile ? (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-100">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <FileText className="h-4 w-4 shrink-0 text-emerald-300" />
+                            <div className="min-w-0">
+                              <div className="truncate font-bold text-white">
+                                {modalDeliveryFile.name}
+                              </div>
+                              <div className="text-[11px] text-emerald-200/80">
+                                {modalDeliveryFile.size >= 1024 * 1024
+                                  ? `${(modalDeliveryFile.size / (1024 * 1024)).toFixed(1)} MB`
+                                  : `${Math.max(1, Math.round(modalDeliveryFile.size / 1024))} KB`}{" "}
+                                • Đã tải lên sẵn sàng giao
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label="Gỡ file đã tải"
+                            onClick={() => {
+                              setModalDeliveryFile(null);
+                              setModalDeliveryUrl("");
+                            }}
+                            className="rounded-lg p-1.5 text-emerald-200 hover:bg-red-500/20 hover:text-red-200"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={uploadingDeliveryFile}
+                          onClick={() => deliveryFileInputRef.current?.click()}
+                          className="flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-[var(--brand-a4)]/50 bg-white/[0.04] px-4 py-5 text-center transition-colors hover:border-[var(--brand-a4)] hover:bg-white/[0.08] disabled:opacity-60"
+                        >
+                          {uploadingDeliveryFile ? (
+                            <>
+                              <Loader2 className="h-6 w-6 animate-spin text-[var(--brand-a4)]" />
+                              <span className="text-xs font-bold text-white">
+                                Đang tải file sản phẩm lên...
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="h-6 w-6 text-[var(--brand-a4)]" />
+                              <span className="text-xs font-bold text-white">
+                                Chọn file từ máy để giao trực tiếp
+                              </span>
+                              <span className="text-[11px] text-[var(--brand-mu)]">
+                                PPTX, PDF, ZIP, PNG/JPG, HTML, STL/STEP/CAD… (tối đa 50MB)
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      {deliveryUploadError && (
+                        <p className="text-xs font-medium text-red-300">
+                          {deliveryUploadError}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -2250,7 +2441,7 @@ export function AdminDashboardClient({
               </Button>
               <Button
                 type="button"
-                disabled={Boolean(busyId) || savingStats}
+                disabled={Boolean(busyId) || savingStats || uploadingDeliveryFile}
                 onClick={executeConfirmModal}
                 className={cn(
                   "min-h-[44px] rounded-2xl px-5 text-sm font-extrabold",
