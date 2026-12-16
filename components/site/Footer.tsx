@@ -26,7 +26,7 @@ export function Footer() {
           </div>
         </div>
         <div className="mt-8 border-t border-[var(--brand-line)] pt-8">
-          <AnonymousFeedbackForm />
+          <AnonymousFeedbackForm idPrefix="footer" />
         </div>
       </div>
     </footer>
