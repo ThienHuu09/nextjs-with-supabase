@@ -33,6 +33,7 @@ const NAV_ITEMS = [
 ];
 
 export function Navbar() {
+  const [currentPath, setCurrentPath] = useState("/");
   const [isHome, setIsHome] = useState(false);
   const [progress, setProgress] = useState(0);
   const [scrolled, setScrolled] = useState(false);
@@ -57,9 +58,13 @@ export function Navbar() {
   }, [sideNavOpen]);
 
   useEffect(() => {
-    const onHome = window.location.pathname === "/";
+    const pathname = window.location.pathname;
+    const onHome = pathname === "/";
+    setCurrentPath(pathname);
     setIsHome(onHome);
-    const ids = NAV_ITEMS.map((item) => item.id);
+    const ids = NAV_ITEMS.filter((item) => item.href.startsWith("/#")).map(
+      (item) => item.id,
+    );
 
     const onScroll = () => {
       const doc = document.documentElement;
@@ -218,11 +223,17 @@ export function Navbar() {
             <div className="space-y-1.5">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
-                const isActive = isHome && activeId === `#${item.id}`;
+                const isHashLink = item.href.startsWith("/#");
+                const targetHref =
+                  isHashLink && isHome ? `#${item.id}` : item.href;
+                const isActive = isHashLink
+                  ? isHome && activeId === `#${item.id}`
+                  : currentPath === item.href ||
+                    currentPath.startsWith(`${item.href}/`);
                 return (
                   <Link
                     key={item.href}
-                    href={isHome ? `#${item.id}` : item.href}
+                    href={targetHref}
                     onClick={() => setSideNavOpen(false)}
                     className={cn(
                       "flex min-h-[46px] items-center justify-between rounded-2xl px-3.5 text-sm font-medium transition-all",

@@ -121,7 +121,6 @@ function drawWavingVietnamFlag(
 
   // Waving red cloth drawn in smooth vertical strips
   const strips = 24;
-  const sw = flagW / strips;
   const waveAt = (t: number) =>
     Math.sin(t * 4.4 - time * 3.6) * (flagH * 0.11 * t) +
     Math.sin(t * 7.5 - time * 5.2) * (flagH * 0.03 * t);

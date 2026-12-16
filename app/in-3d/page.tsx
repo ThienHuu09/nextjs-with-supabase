@@ -1,8 +1,14 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Footer } from "@/components/site/Footer";
+import {
+  AdminMaintenanceBanner,
+  MaintenanceScreen,
+} from "@/components/site/MaintenanceScreen";
 import { Navbar } from "@/components/site/Navbar";
 import { Print3dOrderClient } from "@/components/site/Print3dOrderClient";
+import { isAdminEmail } from "@/lib/admin-auth";
+import { getMaintenanceStatus } from "@/lib/maintenance";
 import { PREVIEW_SERVICES } from "@/lib/preview-data";
 import { createClient } from "@/lib/supabase/server";
 import { hasEnvVars } from "@/lib/utils";
@@ -28,9 +34,12 @@ async function Print3dLoader({
   let defaultName = "";
   let defaultEmail = "";
 
+  let isMaintenanceAdminPreview = false;
+
   if (hasEnvVars) {
     const supabase = await createClient();
-    const [svcRes, userRes] = await Promise.all([
+    const [maintenance, svcRes, userRes] = await Promise.all([
+      getMaintenanceStatus(),
       supabase
         .from("services")
         .select("id")
@@ -39,11 +48,18 @@ async function Print3dLoader({
       supabase.auth.getUser(),
     ]);
 
+    const user = userRes.data.user;
+    if (maintenance.maintenanceMode) {
+      if (!isAdminEmail(user?.email)) {
+        return <MaintenanceScreen message={maintenance.maintenanceMessage} />;
+      }
+      isMaintenanceAdminPreview = true;
+    }
+
     if (svcRes.data?.id) {
       cad3dServiceId = svcRes.data.id as string;
     }
 
-    const user = userRes.data.user;
     if (user) {
       defaultEmail = user.email ?? "";
       defaultName =
@@ -54,12 +70,15 @@ async function Print3dLoader({
   }
 
   return (
-    <Print3dOrderClient
-      initialService={initialService}
-      cad3dServiceId={cad3dServiceId}
-      defaultName={defaultName}
-      defaultEmail={defaultEmail}
-    />
+    <>
+      <Print3dOrderClient
+        initialService={initialService}
+        cad3dServiceId={cad3dServiceId}
+        defaultName={defaultName}
+        defaultEmail={defaultEmail}
+      />
+      {isMaintenanceAdminPreview && <AdminMaintenanceBanner />}
+    </>
   );
 }
 

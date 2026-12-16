@@ -162,6 +162,19 @@ export async function submitRequestAction(
     };
   }
 
+  if (
+    parsed.data.is_rush &&
+    rushStatus.rushOrdersPaused &&
+    !isAdminEmail(user?.email)
+  ) {
+    return {
+      status: "error",
+      message:
+        rushStatus.rushPausedMessage ||
+        "Hiện tại nhóm đang tạm ngưng nhận đơn gấp trong ngày. Vui lòng bỏ chọn Cần gấp hoặc quay lại sau nhé!",
+    };
+  }
+
   // Verify service exists & is active on the server
   const { data: service, error: serviceError } = await supabase
     .from("services")
@@ -2571,6 +2584,19 @@ export async function createStudio3dModelAction(input: {
     return { ok: false, message: "Ảnh mẫu trưng bày không hợp lệ." };
   }
 
+  const rawExternalUrl = input.externalUrl?.trim().slice(0, 500) || null;
+  if (
+    rawExternalUrl &&
+    !rawExternalUrl.startsWith("http://") &&
+    !rawExternalUrl.startsWith("https://") &&
+    !rawExternalUrl.startsWith("/")
+  ) {
+    return {
+      ok: false,
+      message: "Đường dẫn ngoài của mẫu 3D không hợp lệ (cần bắt đầu bằng https:// hoặc /).",
+    };
+  }
+
   const db = hasAdminClientConfig() ? createAdminClient() : supabase;
   const { data, error } = await db
     .from("studio_3d_models")
@@ -2580,7 +2606,7 @@ export async function createStudio3dModelAction(input: {
       source: input.source,
       category: input.category,
       image_url: imageUrl,
-      external_url: input.externalUrl?.trim().slice(0, 500) || null,
+      external_url: rawExternalUrl,
       author_name: input.authorName?.trim().slice(0, 80) || "3D&Slide Studio",
       recommended_material: input.recommendedMaterial,
       estimated_weight_grams: grams,

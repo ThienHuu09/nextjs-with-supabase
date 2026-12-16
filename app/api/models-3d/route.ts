@@ -62,7 +62,7 @@ async function fetchLiveThingiverse(
         likesCount: h.like_count ?? 0,
         downloadsCount: h.collect_count ?? 0,
         authorName: h.creator?.name || h.creator?.first_name || "Thingiverse",
-        imageUrl: h.preview_image || h.thumbnail || "/models-3d/octopus.png",
+        imageUrl: h.preview_image || h.thumbnail || "/models-3d/octopus.jpg",
         accentGradient: "from-sky-500/25 via-cyan-500/15 to-blue-500/25",
         emoji: "🧊",
         externalUrl: h.public_url || `https://www.thingiverse.com/thing:${h.id}`,
@@ -111,7 +111,13 @@ export async function GET(request: NextRequest) {
           imageUrl: row.image_url as string,
           accentGradient: "from-violet-500/30 via-indigo-500/20 to-sky-500/25",
           emoji: "🧊",
-          externalUrl: (row.external_url as string | null) || "/in-3d?service=print_3d",
+          externalUrl:
+            typeof row.external_url === "string" &&
+            (row.external_url.startsWith("https://") ||
+              row.external_url.startsWith("http://") ||
+              row.external_url.startsWith("/"))
+              ? row.external_url
+              : "/in-3d?service=print_3d",
         });
       }
     } catch {

@@ -52,12 +52,16 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/don-hang/") && pathname.length > "/don-hang/".length;
   const isPublicRoute =
     pathname === "/" ||
+    pathname === "/in-3d" ||
+    pathname.startsWith("/in-3d/") ||
     isPublicOrderTokenPage ||
     pathname.startsWith("/login") ||
     pathname.startsWith("/auth") ||
     pathname.startsWith("/api/sepay/webhook") ||
     pathname.startsWith("/api/orders/") ||
-    pathname.startsWith("/api/chat");
+    pathname.startsWith("/api/chat") ||
+    pathname.startsWith("/api/models-3d") ||
+    pathname.startsWith("/api/weather-theme");
 
   if (!isPublicRoute && !user) {
     // no user, potentially respond by redirecting the user to the login page
