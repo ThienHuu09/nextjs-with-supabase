@@ -53,6 +53,11 @@ export const metadata: Metadata = {
     index: true,
     follow: true,
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "3D&Slide",
+  },
 };
 
 const beVietnamPro = Be_Vietnam_Pro({

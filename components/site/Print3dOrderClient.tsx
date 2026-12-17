@@ -48,6 +48,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCart } from "./CartProvider";
 import { FileAttachmentPicker } from "./FileAttachmentPicker";
+import { Model3dPreviewCanvas } from "./Model3dPreviewCanvas";
 import { Print3dModelLibrary } from "./Print3dModelLibrary";
 
 const ACCEPTED_3D_FORMATS = ".stl,.obj,.3mf,.amf,.step,.stp,.zip";
@@ -84,6 +85,7 @@ interface Uploaded3dModel {
   fileSize: number;
   fileUrl: string | null;
   mesh: ParsedMeshStats | null;
+  rawFile?: File | null;
 }
 
 export function Print3dOrderClient({
@@ -227,6 +229,7 @@ export function Print3dOrderClient({
         fileSize: file.size,
         fileUrl,
         mesh,
+        rawFile: ext === "stl" || ext === "obj" ? file : null,
       });
 
       if (mesh) {
@@ -608,6 +611,20 @@ export function Print3dOrderClient({
                     <X className="h-4 w-4" />
                   </button>
                 </div>
+
+                {/* Interactive 360° Three.js 3D Preview (for uploaded STL / OBJ files) */}
+                {model.rawFile && (
+                  <Model3dPreviewCanvas
+                    file={model.rawFile}
+                    colorHex={
+                      PRINT_3D_COLORS.find((c) => c.name === colorName)?.hex ||
+                      "#F8FAFC"
+                    }
+                    colorName={colorName}
+                    materialId={materialId}
+                    dimensionsMm={model.mesh?.dimensionsMm ?? null}
+                  />
+                )}
 
                 {/* Build volume warning */}
                 {model.mesh?.exceedsBuildVolume && (

@@ -1,4 +1,5 @@
 import { formatVnd } from "./format";
+import { sendAdminPushNotification } from "./web-push";
 
 interface DiscordField {
   name: string;
@@ -88,11 +89,19 @@ export async function notifyNewCartOrder(params: {
     fields.push({ name: "Ghi chú", value: params.details.slice(0, 1000) });
   }
 
-  await sendDiscordEmbed("payment", {
-    title: "🛒 Có đơn hàng giỏ hàng mới!",
-    color: 0x7c6cff,
-    fields,
-  });
+  await Promise.allSettled([
+    sendDiscordEmbed("payment", {
+      title: "🛒 Có đơn hàng giỏ hàng mới!",
+      color: 0x7c6cff,
+      fields,
+    }),
+    sendAdminPushNotification({
+      title: `🛒 Đơn mới ${params.paymentCode} (${formatVnd(params.totalVnd)})`,
+      body: `${params.customerName} • ${params.itemsSummary.slice(0, 120)}`,
+      url: "/admin",
+      tag: `order-${params.paymentCode}`,
+    }),
+  ]);
 }
 
 export async function notifyOrderPaid(params: {
@@ -120,12 +129,20 @@ export async function notifyOrderPaid(params: {
     fields.push({ name: "Liên hệ", value: params.contact, inline: true });
   }
 
-  await sendDiscordEmbed("progress", {
-    title: "✅ Đã xác nhận thanh toán — Sẵn sàng làm đơn!",
-    description: `Tiền đã vào tài khoản VPBank. Nhóm bắt đầu triển khai đơn cho khách nhé! ([Mở Admin](${getSiteUrl()}/admin))`,
-    color: 0x10b981,
-    fields,
-  });
+  await Promise.allSettled([
+    sendDiscordEmbed("progress", {
+      title: "✅ Đã xác nhận thanh toán — Sẵn sàng làm đơn!",
+      description: `Tiền đã vào tài khoản VPBank. Nhóm bắt đầu triển khai đơn cho khách nhé! ([Mở Admin](${getSiteUrl()}/admin))`,
+      color: 0x10b981,
+      fields,
+    }),
+    sendAdminPushNotification({
+      title: `✅ Đã thanh toán ${params.paymentCode} (${formatVnd(params.transferAmount)})`,
+      body: `${params.customerName || "Khách hàng"} đã thanh toán xong — mở Admin để bắt đầu làm!`,
+      url: "/admin",
+      tag: `paid-${params.paymentCode}`,
+    }),
+  ]);
 }
 
 export async function notifyNewQuoteRequest(params: {
@@ -152,11 +169,19 @@ export async function notifyNewQuoteRequest(params: {
     value: `[Mở trang Admin để nhập báo giá →](${getSiteUrl()}/admin)`,
   });
 
-  await sendDiscordEmbed("quotes", {
-    title: "📩 Có yêu cầu báo giá mới!",
-    color: 0xf59e0b,
-    fields,
-  });
+  await Promise.allSettled([
+    sendDiscordEmbed("quotes", {
+      title: "📩 Có yêu cầu báo giá mới!",
+      color: 0xf59e0b,
+      fields,
+    }),
+    sendAdminPushNotification({
+      title: `📩 Yêu cầu báo giá: ${params.serviceName}`,
+      body: `${params.customerName}${params.isRush ? " (⚡ Gấp)" : ""}: ${params.details.slice(0, 120)}`,
+      url: "/admin",
+      tag: `quote-${Date.now()}`,
+    }),
+  ]);
 }
 
 export async function notifyCustomerTransferred(params: {
@@ -184,13 +209,21 @@ export async function notifyCustomerTransferred(params: {
     value: `[Mở trang Admin xác nhận đã nhận tiền →](${siteUrl}/admin)`,
   });
 
-  await sendDiscordEmbed("payment", {
-    title: "🔔 Khách báo ĐÃ CHUYỂN KHOẢN!",
-    description:
-      "Kiểm tra app VPBank thấy tiền vào rồi thì bấm vào link bên dưới để xác nhận 1 chạm — màn hình khách sẽ tự đổi sang Đã thanh toán ngay!",
-    color: 0x38bdf8,
-    fields,
-  });
+  await Promise.allSettled([
+    sendDiscordEmbed("payment", {
+      title: "🔔 Khách báo ĐÃ CHUYỂN KHOẢN!",
+      description:
+        "Kiểm tra app VPBank thấy tiền vào rồi thì bấm vào link bên dưới để xác nhận 1 chạm — màn hình khách sẽ tự đổi sang Đã thanh toán ngay!",
+      color: 0x38bdf8,
+      fields,
+    }),
+    sendAdminPushNotification({
+      title: `🔔 Khách báo đã CK đơn ${params.paymentCode}`,
+      body: `${params.customerName || "Khách"} báo đã chuyển ${formatVnd(params.totalVnd)} — bấm để duyệt 1 chạm!`,
+      url: "/admin",
+      tag: `transfer-${params.paymentCode}`,
+    }),
+  ]);
 }
 
 export async function notifyOrderStarted(params: {
@@ -274,9 +307,17 @@ export async function notifySupportQuestion(params: {
     value: `[Mở trang Admin để trả lời →](${getSiteUrl()}/admin)`,
   });
 
-  await sendDiscordEmbed("support", {
-    title: "💬 Tin nhắn hỗ trợ mới — Cần Admin trả lời!",
-    color: 0x38bdf8,
-    fields,
-  });
+  await Promise.allSettled([
+    sendDiscordEmbed("support", {
+      title: "💬 Tin nhắn hỗ trợ mới — Cần Admin trả lời!",
+      color: 0x38bdf8,
+      fields,
+    }),
+    sendAdminPushNotification({
+      title: "💬 Tin nhắn mới từ khách hàng",
+      body: params.question.slice(0, 140),
+      url: "/admin",
+      tag: `support-${Date.now()}`,
+    }),
+  ]);
 }
