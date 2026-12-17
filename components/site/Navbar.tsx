@@ -159,6 +159,28 @@ export function Navbar() {
               </Link>
             </div>
 
+            {/* Center: 3 concise PC shortcuts (lg+ only, never overflows) */}
+            <div className="hidden items-center gap-1 lg:flex">
+              {[
+                { href: isHome ? "#dich-vu" : "/#dich-vu", label: "Dịch vụ & Giá", active: isHome && activeId === "#dich-vu" },
+                { href: "/in-3d", label: "In & Thiết kế 3D", active: currentPath.startsWith("/in-3d") },
+                { href: isHome ? "#gui-yeu-cau" : "/#gui-yeu-cau", label: "Gửi yêu cầu", active: isHome && activeId === "#gui-yeu-cau" },
+              ].map((link) => (
+                <Link
+                  key={link.label}
+                  href={link.href}
+                  className={cn(
+                    "inline-flex h-9 items-center rounded-full px-3.5 text-xs font-bold transition-colors",
+                    link.active
+                      ? "bg-[var(--brand-a4)] text-[var(--brand-ink)]"
+                      : "text-[var(--brand-tx)]/85 hover:bg-white/10 hover:text-white",
+                  )}
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </div>
+
             {/* Right: Feedback Mailbox + Cart (concise, zero overflow on every screen) */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button

@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  Truck,
   Upload,
   UserCheck,
   Wrench,
@@ -51,6 +52,7 @@ import {
   toggleMaintenanceModeAction,
   updateDeliveredCountOverrideAction,
   updateOrderAssignmentAction,
+  updateOrderGhnCodeAction,
   updateRequestStatusAction,
   type Studio3dModelRow,
 } from "@/app/actions";
@@ -214,6 +216,8 @@ export function AdminDashboardClient({
   const [busyProgressOrderId, setBusyProgressOrderId] = useState<string | null>(
     null,
   );
+  const [ghnDrafts, setGhnDrafts] = useState<Record<string, string>>({});
+  const [savingGhnOrderId, setSavingGhnOrderId] = useState<string | null>(null);
 
   // Keep local state in sync when Admin clicks "Làm mới" (router.refresh())
   useEffect(() => {
@@ -490,6 +494,32 @@ export function AdminDashboardClient({
     }
 
     setProgressDrafts((prev) => ({ ...prev, [orderId]: "" }));
+    setFeedback({ type: "success", text: res.message });
+    startRefresh(() => router.refresh());
+  };
+
+  const handleSaveGhnCode = async (order: OrderWithItems) => {
+    const code = (ghnDrafts[order.id] ?? order.ghn_order_code ?? "").trim();
+    setSavingGhnOrderId(order.id);
+    setFeedback(null);
+    const res = await updateOrderGhnCodeAction({
+      orderId: order.id,
+      ghnOrderCode: code,
+    });
+    setSavingGhnOrderId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: res.message });
+      return;
+    }
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === order.id
+          ? { ...o, ghn_order_code: res.ghnOrderCode ?? null }
+          : o,
+      ),
+    );
     setFeedback({ type: "success", text: res.message });
     startRefresh(() => router.refresh());
   };
@@ -1549,6 +1579,71 @@ export function AdminDashboardClient({
                       <strong className="text-white">Mô tả yêu cầu:</strong>{" "}
                       {order.details}
                     </p>
+                  )}
+
+                  {/* Optional GHN Shipping Address & Tracking Code Manager */}
+                  {(order.shipping_address ||
+                    order.ghn_order_code ||
+                    stage === "in_progress" ||
+                    stage === "delivered") && (
+                    <div className="mt-3 rounded-2xl border border-orange-400/30 bg-orange-500/[0.08] p-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-orange-200">
+                          <Truck className="h-3.5 w-3.5 text-orange-300" />
+                          <span>Giao Hàng Nhanh (GHN)</span>
+                        </span>
+                        {order.ghn_order_code && (
+                          <a
+                            href={`https://donhang.ghn.vn/?order_code=${encodeURIComponent(order.ghn_order_code)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-orange-400/20 px-2.5 py-1 text-[11px] font-bold text-orange-200 hover:bg-orange-400/35"
+                          >
+                            <span>Tra cứu {order.ghn_order_code}</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                      {order.shipping_address && (
+                        <p className="mt-1.5 text-orange-100/90">
+                          <strong className="text-white">Địa chỉ nhận:</strong>{" "}
+                          {order.shipping_address}
+                        </p>
+                      )}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleSaveGhnCode(order);
+                        }}
+                        className="mt-2 flex items-center gap-2"
+                      >
+                        <Input
+                          type="text"
+                          value={
+                            ghnDrafts[order.id] ?? order.ghn_order_code ?? ""
+                          }
+                          onChange={(e) =>
+                            setGhnDrafts((prev) => ({
+                              ...prev,
+                              [order.id]: e.target.value.toUpperCase(),
+                            }))
+                          }
+                          placeholder="Nhập mã vận đơn GHN (VD: NVS864494054)"
+                          className="h-9 rounded-xl border-orange-400/30 bg-black/25 font-mono text-xs text-white placeholder:font-sans placeholder:text-[var(--brand-mu)]/60"
+                        />
+                        <Button
+                          type="submit"
+                          disabled={savingGhnOrderId === order.id}
+                          className="h-9 shrink-0 rounded-xl bg-orange-400 px-3.5 text-xs font-extrabold text-[#070A1A] hover:bg-orange-300"
+                        >
+                          {savingGhnOrderId === order.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <span>Lưu &amp; gửi mã GHN</span>
+                          )}
+                        </Button>
+                      </form>
+                    </div>
                   )}
 
                   <AttachmentChips files={order.attachment_urls} />

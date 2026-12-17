@@ -239,6 +239,45 @@ export async function sendOrderProgressEmail(params: {
   });
 }
 
+export async function sendOrderGhnShippingEmail(params: {
+  to: string | null;
+  customerName: string;
+  paymentCode: string;
+  ghnOrderCode: string;
+  shippingAddress?: string | null;
+  publicToken?: string | null;
+}): Promise<boolean> {
+  const ghnUrl = `https://donhang.ghn.vn/?order_code=${encodeURIComponent(
+    params.ghnOrderCode,
+  )}`;
+  const trackUrl = params.publicToken
+    ? `${SITE_URL}/don-hang/${params.publicToken}`
+    : `${SITE_URL}/don-hang`;
+
+  const addrHtml = params.shippingAddress
+    ? `<p style="font-size:13px;color:#B7B2E6;">Địa chỉ nhận hàng: <strong style="color:#FFFFFF;">${escapeHtml(params.shippingAddress)}</strong></p>`
+    : "";
+
+  return sendStudioEmail({
+    to: params.to,
+    subject: `[3D&Slide Studio] Đơn ${params.paymentCode} đã gửi Giao Hàng Nhanh (${params.ghnOrderCode})`,
+    html: renderEmailShell({
+      badge: "ĐANG GIAO HÀNG (GHN)",
+      heading: `Đơn ${params.paymentCode} đã có mã vận đơn GHN!`,
+      bodyHtml: `
+        <p>Chào <strong>${escapeHtml(params.customerName)}</strong>, sản phẩm của bạn đã được bàn giao cho đơn vị vận chuyển <strong>Giao Hàng Nhanh (GHN)</strong>.</p>
+        <p style="padding:14px;border-radius:12px;background:rgba(255,255,255,0.06);border:1px solid rgba(251,146,60,0.45);color:#FFFFFF;">
+          Mã vận đơn GHN: <strong style="font-size:18px;letter-spacing:0.04em;color:#FDBA74;">${escapeHtml(params.ghnOrderCode)}</strong>
+        </p>
+        ${addrHtml}
+        <p style="font-size:13px;color:#B7B2E6;">Bạn có thể bấm nút bên dưới để theo dõi hành trình giao hàng trực tiếp trên hệ thống GHN, hoặc xem trên <a href="${escapeHtml(trackUrl)}" style="color:#C9C1FF;">trang đơn hàng của bạn</a>.</p>
+      `,
+      ctaLabel: "Theo dõi vận đơn trên GHN →",
+      ctaHref: ghnUrl,
+    }),
+  });
+}
+
 export async function sendOrderDeliveredEmail(params: {
   to: string | null;
   customerName: string;

@@ -279,6 +279,15 @@ export function FloatingChatButton() {
     ]);
   };
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   return (
     <div
       className={cn(
@@ -290,7 +299,7 @@ export function FloatingChatButton() {
         <div
           role="dialog"
           aria-label="Chatbot tư vấn và liên hệ kỹ thuật"
-          className="flex w-[335px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-[var(--brand-line)] bg-[#0B0A24]/95 shadow-[0_24px_60px_-14px_rgba(7,6,26,0.95)] backdrop-blur-xl"
+          className="flex max-h-[75dvh] w-[335px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-[var(--brand-line)] bg-[#0B0A24]/95 shadow-[0_24px_60px_-14px_rgba(7,6,26,0.95)] backdrop-blur-xl"
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 border-b border-[var(--brand-line)] px-4 py-3.5">

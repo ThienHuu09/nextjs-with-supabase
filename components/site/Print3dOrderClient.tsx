@@ -20,6 +20,7 @@ import {
   Send,
   ShoppingBag,
   Sparkles,
+  Truck,
   Upload,
   X,
 } from "lucide-react";
@@ -126,6 +127,8 @@ export function Print3dOrderClient({
   const [designName, setDesignName] = useState(defaultName);
   const [designPhone, setDesignPhone] = useState("");
   const [designEmail, setDesignEmail] = useState(defaultEmail);
+  const [designWantGhn, setDesignWantGhn] = useState(false);
+  const [designShippingAddress, setDesignShippingAddress] = useState("");
   const [designFiles, setDesignFiles] = useState<OrderAttachment[]>([]);
   const [reqState, reqFormAction, reqPending] = useActionState(
     submitRequestAction,
@@ -321,6 +324,9 @@ export function Print3dOrderClient({
   const combinedDesignDetails = [
     designDetails.trim(),
     designRefLink.trim() ? `Link tệp tham khảo: ${designRefLink.trim()}` : "",
+    designWantGhn && designShippingAddress.trim()
+      ? `Giao hàng tận nơi (GHN): ${designShippingAddress.trim()}`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -868,7 +874,7 @@ export function Print3dOrderClient({
 
             <div className="flex items-baseline justify-between gap-2 border-b border-[var(--brand-line)] pb-4">
               <span className="text-sm font-semibold text-white">Tổng giá</span>
-              <span className="font-display text-3xl font-extrabold text-[var(--brand-a4)]">
+              <span className="font-display text-3xl font-extrabold tabular-nums text-[var(--brand-a4)]">
                 {totalPriceVnd > 0 ? formatVnd(totalPriceVnd) : "0 đ"}
               </span>
             </div>
@@ -1154,6 +1160,44 @@ export function Print3dOrderClient({
                   className="h-11 rounded-xl border-[var(--brand-line)] bg-white/[0.06] text-sm text-white"
                 />
               </div>
+
+              {/* Optional GHN Delivery Address */}
+              <div className="space-y-2 rounded-2xl border border-orange-400/25 bg-orange-500/[0.07] p-3.5">
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-white">
+                  <input
+                    type="checkbox"
+                    checked={designWantGhn}
+                    onChange={(e) => setDesignWantGhn(e.target.checked)}
+                    className="h-4 w-4 rounded border-white/30 accent-orange-400"
+                  />
+                  <Truck className="h-4 w-4 text-orange-300" />
+                  <span>
+                    Giao hàng tận nơi qua GHN{" "}
+                    <span className="font-normal text-[var(--brand-mu)]">
+                      (không bắt buộc — nếu bạn muốn in 3D và ship tận nhà)
+                    </span>
+                  </span>
+                </label>
+                {designWantGhn && (
+                  <div className="space-y-1.5 pt-1">
+                    <Input
+                      type="text"
+                      value={designShippingAddress}
+                      onChange={(e) => setDesignShippingAddress(e.target.value)}
+                      placeholder="Nhập địa chỉ nhận hàng: Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP..."
+                      className="h-11 rounded-xl border-orange-400/35 bg-white/[0.06] text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+                    />
+                    <p className="text-[11px] text-[var(--brand-mu)]">
+                      Admin sẽ đặt đơn Giao Hàng Nhanh và gửi mã vận đơn để bạn
+                      theo dõi trực tiếp tại{" "}
+                      <span className="font-mono text-orange-200">
+                        donhang.ghn.vn
+                      </span>
+                      .
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-line)] pt-4">
@@ -1224,6 +1268,29 @@ export function Print3dOrderClient({
 
       {/* Kho mô hình 3D Thingiverse & MakerWorld kèm bộ lọc & tìm kiếm */}
       <Print3dModelLibrary onSelectModelForPrint={handleSelectCatalogModel} />
+
+      {/* Mobile Sticky Price Bar when a 3D model is configured */}
+      {activeService === "print_3d" && model && (
+        <div className="fixed inset-x-3 bottom-3 z-30 pb-[env(safe-area-inset-bottom)] lg:hidden">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--brand-a4)]/50 bg-[#0A0922]/95 px-4 py-3 shadow-[0_14px_40px_-8px_rgba(7,6,26,0.95)] backdrop-blur-xl">
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-semibold text-[var(--brand-mu)]">
+                {selectedMaterial.name} · ~{effectiveWeightGrams}g × {quantity}
+              </div>
+              <div className="font-display text-lg font-extrabold tabular-nums text-[var(--brand-a4)]">
+                {formatVnd(totalPriceVnd)}
+              </div>
+            </div>
+            <Button
+              type="button"
+              onClick={() => handleSaveToCart(true)}
+              className="min-h-[42px] shrink-0 rounded-xl bg-[var(--brand-a4)] px-4 text-xs font-extrabold text-[var(--brand-ink)] hover:bg-white"
+            >
+              LƯU &amp; ĐẶT IN →
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

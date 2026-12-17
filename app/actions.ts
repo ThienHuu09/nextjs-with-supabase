@@ -5,6 +5,7 @@ import { isAdminEmail } from "@/lib/admin-auth";
 import {
   extractEmailAddress,
   sendOrderDeliveredEmail,
+  sendOrderGhnShippingEmail,
   sendOrderPaidEmail,
   sendOrderProgressEmail,
   sendQuoteReadyEmail,
@@ -77,6 +78,12 @@ const requestSchema = z.object({
   deadline: z
     .string()
     .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  shipping_address: z
+    .string()
+    .trim()
+    .max(500, "Địa chỉ giao hàng không được vượt quá 500 ký tự.")
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
   website: z.string().optional(),
@@ -369,6 +376,12 @@ const createCartOrderSchema = z.object({
   deadline: z
     .string()
     .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  shipping_address: z
+    .string()
+    .trim()
+    .max(500, "Địa chỉ giao hàng không được vượt quá 500 ký tự.")
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
   website: z.string().optional(),
@@ -734,6 +747,7 @@ export async function createCartOrderAction(
     contact: parsed.data.contact,
     details: parsed.data.details || null,
     deadline: parsedDeadline,
+    shipping_address: parsed.data.shipping_address ?? null,
     total_vnd: totalVnd,
     voucher_code: appliedVoucherCode,
     discount_percent: appliedDiscountPercent,
@@ -2655,4 +2669,104 @@ export async function deleteStudio3dModelAction(
   }
 
   return { ok: true, message: "Đã xóa mẫu 3D khỏi kho trưng bày." };
+}
+
+export async function updateOrderGhnCodeAction(params: {
+  orderId: string;
+  ghnOrderCode: string;
+}): Promise<{ ok: boolean; message: string; ghnOrderCode?: string | null }> {
+  if (!z.string().uuid().safeParse(params.orderId).success) {
+    return { ok: false, message: "ID đơn hàng không hợp lệ." };
+  }
+
+  const cleanCode = params.ghnOrderCode.trim().toUpperCase();
+  if (cleanCode.length > 0 && !/^[A-Z0-9-]{4,32}$/.test(cleanCode)) {
+    return {
+      ok: false,
+      message: "Mã vận đơn GHN không hợp lệ (chỉ gồm 4–32 ký tự chữ/số, VD: NVS864494054).",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminEmail(user.email)) {
+    return { ok: false, message: "Chỉ Quản trị viên mới có quyền cập nhật mã GHN." };
+  }
+
+  const db = hasAdminClientConfig() ? createAdminClient() : supabase;
+
+  const { data: order, error: findErr } = await db
+    .from("cart_orders")
+    .select(
+      "id, payment_code, public_token, user_id, customer_name, contact, shipping_address",
+    )
+    .eq("id", params.orderId)
+    .maybeSingle();
+
+  if (findErr || !order) {
+    return { ok: false, message: "Không tìm thấy đơn hàng." };
+  }
+
+  const { error: updateErr } = await db
+    .from("cart_orders")
+    .update({ ghn_order_code: cleanCode || null })
+    .eq("id", order.id);
+
+  if (updateErr) {
+    return {
+      ok: false,
+      message: `Không thể lưu mã vận đơn GHN (${updateErr.code || "DB_ERROR"}).`,
+    };
+  }
+
+  if (!cleanCode) {
+    return {
+      ok: true,
+      ghnOrderCode: null,
+      message: `Đã gỡ mã vận đơn GHN khỏi đơn ${order.payment_code}.`,
+    };
+  }
+
+  await db
+    .from("cart_order_events")
+    .insert({
+      order_id: order.id,
+      type: "shipping",
+      message: `Đã gửi Giao Hàng Nhanh (Mã vận đơn: ${cleanCode})`,
+      actor_id: user.id,
+    })
+    .then(() => undefined, () => undefined);
+
+  let profileEmail: string | null = null;
+  if (order.user_id) {
+    const { data: prof } = await db
+      .from("profiles")
+      .select("email")
+      .eq("id", order.user_id)
+      .maybeSingle();
+    profileEmail = (prof?.email as string | null) ?? null;
+  }
+
+  const recipient = extractEmailAddress(order.contact, profileEmail);
+  const emailed = recipient
+    ? await sendOrderGhnShippingEmail({
+        to: recipient,
+        customerName: order.customer_name,
+        paymentCode: order.payment_code,
+        ghnOrderCode: cleanCode,
+        shippingAddress: (order.shipping_address as string | null) ?? null,
+        publicToken: (order.public_token as string | null) ?? null,
+      })
+    : false;
+
+  return {
+    ok: true,
+    ghnOrderCode: cleanCode,
+    message: emailed
+      ? `Đã lưu mã GHN ${cleanCode} & gửi email tra cứu tới ${recipient}!`
+      : `Đã lưu mã GHN ${cleanCode} lên trang đơn hàng của khách!`,
+  };
 }

@@ -17,6 +17,7 @@ import {
   ShoppingBag,
   TicketPercent,
   Trash2,
+  Truck,
   X,
   Zap,
 } from "lucide-react";
@@ -57,6 +58,8 @@ export function CartDrawer() {
   const [contact, setContact] = useState("");
   const [details, setDetails] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [wantGhnShipping, setWantGhnShipping] = useState(false);
+  const [shippingAddress, setShippingAddress] = useState("");
   const [attachments, setAttachments] = useState<OrderAttachment[]>([]);
   const [website, setWebsite] = useState("");
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -76,6 +79,17 @@ export function CartDrawer() {
   } | null>(null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
   const [checkingVoucher, setCheckingVoucher] = useState(false);
+
+  const has3dPrintInCart = items.some((i) => i.serviceId === "print-3d");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeCart();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, closeCart]);
 
   const discountVnd = appliedVoucher
     ? Math.round((totalVnd * appliedVoucher.discountPercent) / 100)
@@ -189,6 +203,10 @@ export function CartDrawer() {
         contact,
         details,
         deadline,
+        shipping_address:
+          wantGhnShipping && shippingAddress.trim()
+            ? shippingAddress.trim()
+            : undefined,
         website,
         voucherCode: appliedVoucher?.code,
         attachments,
@@ -239,7 +257,7 @@ export function CartDrawer() {
     <>
       {/* Sticky Bottom Cart Bar for Mobile (auto-detected) */}
       {isMobile && !isOpen && (itemCount > 0 || activePayment) && (
-        <div className="fixed inset-x-3 bottom-3 z-40">
+        <div className="fixed inset-x-3 bottom-3 z-40 pb-[env(safe-area-inset-bottom)]">
           <button
             type="button"
             onClick={openCart}
@@ -259,7 +277,7 @@ export function CartDrawer() {
                     ? `Đang chờ thanh toán ${activePayment.paymentCode}`
                     : `${itemCount} gói trong giỏ hàng`}
                 </div>
-                <div className="font-display text-base font-extrabold text-white">
+                <div className="font-display text-base font-extrabold tabular-nums text-white">
                   {formatVnd(activePayment ? activePayment.totalVnd : totalVnd)}
                 </div>
               </div>
@@ -286,7 +304,7 @@ export function CartDrawer() {
             className={cn(
               "flex flex-col border-[var(--brand-line)] bg-[#0A0922] text-[var(--brand-tx)] shadow-2xl",
               isMobile
-                ? "mt-auto max-h-[90vh] w-full rounded-t-[28px] border-t"
+                ? "mt-auto max-h-[90dvh] w-full rounded-t-[28px] border-t pb-[env(safe-area-inset-bottom)]"
                 : "ml-auto h-full w-full max-w-lg border-l",
             )}
           >
@@ -789,6 +807,44 @@ export function CartDrawer() {
                         onChange={setAttachments}
                         compact
                       />
+                    </div>
+
+                    {/* Optional GHN Shipping Address (especially useful for 3D prints) */}
+                    <div className="space-y-2 rounded-2xl border border-[var(--brand-line)] bg-white/[0.03] p-3.5">
+                      <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-white">
+                        <input
+                          type="checkbox"
+                          checked={wantGhnShipping}
+                          onChange={(e) => setWantGhnShipping(e.target.checked)}
+                          className="h-4 w-4 rounded border-white/30 accent-[var(--brand-a4)]"
+                        />
+                        <Truck className="h-4 w-4 text-orange-300" />
+                        <span>
+                          Giao hàng tận nơi qua GHN{" "}
+                          <span className="font-normal text-[var(--brand-mu)]">
+                            ({has3dPrintInCart ? "Khuyến nghị cho đơn in 3D" : "không bắt buộc"})
+                          </span>
+                        </span>
+                      </label>
+                      {wantGhnShipping && (
+                        <div className="space-y-1.5 pt-1">
+                          <Input
+                            type="text"
+                            value={shippingAddress}
+                            onChange={(e) => setShippingAddress(e.target.value)}
+                            placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP + SĐT nhận hàng"
+                            className="h-10 rounded-xl border-orange-400/35 bg-white/[0.06] text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+                          />
+                          <p className="text-[11px] text-[var(--brand-mu)]">
+                            Khi gửi hàng, Admin sẽ cập nhật mã vận đơn GHN để bạn
+                            tra cứu trực tiếp trên{" "}
+                            <span className="font-mono text-orange-200">
+                              donhang.ghn.vn
+                            </span>
+                            .
+                          </p>
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">

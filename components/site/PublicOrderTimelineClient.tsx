@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Send,
   ShieldCheck,
+  Truck,
   Zap,
 } from "lucide-react";
 import {
@@ -331,6 +332,57 @@ export function PublicOrderTimelineClient({
             </div>
           ))}
         </div>
+
+        {/* GHN Shipping Tracking Banner */}
+        {(order.ghn_order_code || order.shipping_address) && (
+          <div className="mt-4 rounded-2xl border border-orange-400/40 bg-orange-500/12 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-extrabold text-orange-200">
+                <Truck className="h-4 w-4 text-orange-300" />
+                <span>Giao Hàng Nhanh (GHN)</span>
+              </div>
+              {order.ghn_order_code && (
+                <a
+                  href={`https://donhang.ghn.vn/?order_code=${encodeURIComponent(order.ghn_order_code)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-orange-400 px-3.5 py-1.5 text-xs font-extrabold text-[#070A1A] transition-colors hover:bg-orange-300"
+                >
+                  <span>Tra cứu vận đơn GHN</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+            {order.ghn_order_code ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-orange-100">
+                <span>Mã vận đơn:</span>
+                <button
+                  type="button"
+                  onClick={() => copyText("ghn-code", order.ghn_order_code!)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300/35 bg-black/25 px-2.5 py-1 font-mono text-sm font-extrabold text-white hover:bg-black/40"
+                >
+                  <span>{order.ghn_order_code}</span>
+                  {copiedKey === "ghn-code" ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-300" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-orange-300" />
+                  )}
+                </button>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-orange-100/85">
+                Đơn có yêu cầu giao hàng tận nơi — mã vận đơn GHN sẽ hiển thị tại
+                đây ngay khi nhóm gửi hàng.
+              </p>
+            )}
+            {order.shipping_address && (
+              <p className="mt-1.5 text-orange-100/80">
+                Địa chỉ nhận hàng:{" "}
+                <strong className="text-white">{order.shipping_address}</strong>
+              </p>
+            )}
+          </div>
+        )}
 
         {/* PENDING PAYMENT VIEW: QR Code (no timeline yet) */}
         {isPending ? (

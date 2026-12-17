@@ -15,6 +15,7 @@ import {
   Package,
   QrCode,
   Sparkles,
+  Truck,
   Zap,
 } from "lucide-react";
 import { ensureQuoteOrderAction } from "@/app/actions";
@@ -218,10 +219,33 @@ export function OrderHistoryClient({
                             : ""}
                       </p>
                     </div>
-                    <div className="font-display text-2xl font-extrabold text-white">
+                    <div className="font-display text-2xl font-extrabold tabular-nums text-white">
                       {formatVnd(order.total_vnd)}
                     </div>
                   </div>
+
+                  {order.ghn_order_code && (
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-orange-400/35 bg-orange-500/10 px-4 py-2.5 text-xs">
+                      <div className="flex items-center gap-2 text-orange-100">
+                        <Truck className="h-4 w-4 shrink-0 text-orange-300" />
+                        <span>
+                          Vận đơn GHN:{" "}
+                          <strong className="font-mono text-white">
+                            {order.ghn_order_code}
+                          </strong>
+                        </span>
+                      </div>
+                      <a
+                        href={`https://donhang.ghn.vn/?order_code=${encodeURIComponent(order.ghn_order_code)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl bg-orange-400 px-3 py-1.5 text-[11px] font-extrabold text-[#070A1A] hover:bg-orange-300"
+                      >
+                        <span>Theo dõi GHN</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
 
                   {/* 3-step visual progress bar */}
                   {stepIndex > 0 && (

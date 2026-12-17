@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, Bricolage_Grotesque } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { CartDrawer } from "@/components/site/CartDrawer";
@@ -12,6 +12,11 @@ const defaultUrl =
   (process.env.VERCEL_URL
     ? `https://${process.env.VERCEL_URL}`
     : "https://3dslidestudio.vercel.app");
+
+export const viewport: Viewport = {
+  themeColor: "#07061A",
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),

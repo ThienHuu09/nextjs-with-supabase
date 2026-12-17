@@ -946,7 +946,7 @@ export function SeasonalEffects() {
         </>
       )}
 
-      {/* Subtle weather effect toggle pill (bottom-left, unobtrusive) */}
+      {/* Subtle weather effect toggle pill (bottom-left, accessible on both Mobile & PC) */}
       <button
         type="button"
         onClick={toggleEnabled}
@@ -960,10 +960,10 @@ export function SeasonalEffects() {
             ? `Tắt hiệu ứng thời tiết ${theme.label}`
             : `Bật hiệu ứng thời tiết ${theme.label}`
         }
-        className="fixed bottom-4 left-3 z-30 hidden items-center gap-1.5 rounded-full border border-[var(--brand-line)] bg-[#090822]/75 px-3 py-1.5 text-[11px] font-semibold text-[var(--brand-mu)] backdrop-blur-md transition-all hover:border-[var(--brand-a4)]/60 hover:text-white sm:inline-flex"
+        className="fixed bottom-4 left-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-line)] bg-[#090822]/80 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--brand-mu)] backdrop-blur-md transition-all hover:border-[var(--brand-a4)]/60 hover:text-white sm:px-3"
       >
         <SeasonIcon className="h-3.5 w-3.5 text-[var(--brand-a4)]" />
-        <span>{theme.badge}</span>
+        <span className="hidden sm:inline">{theme.badge}</span>
         {enabled ? (
           <Eye className="h-3 w-3 opacity-70" />
         ) : (

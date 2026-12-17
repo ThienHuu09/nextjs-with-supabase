@@ -142,6 +142,8 @@ export interface Order {
   warranty_until?: string | null;
   assigned_to?: string | null;
   internal_note?: string | null;
+  shipping_address?: string | null;
+  ghn_order_code?: string | null;
   attachment_urls?: OrderAttachment[];
   sepay_transaction_id: string | null;
   paid_at: string | null;
@@ -162,6 +164,8 @@ export interface PublicOrderTimeline {
   started_at: string | null;
   delivered_at: string | null;
   warranty_until: string | null;
+  shipping_address?: string | null;
+  ghn_order_code?: string | null;
   delivery_url: string | null;
   delivery_note: string | null;
   items: Array<{

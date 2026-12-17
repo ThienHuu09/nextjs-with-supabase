@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef } from "react";
-import { ArrowDown, ArrowRight, ShieldCheck, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { ArrowDown, ArrowRight, Box, ShieldCheck, Sparkles } from "lucide-react";
 
 export function HeroSection() {
   const spotRef = useRef<HTMLDivElement>(null);
@@ -18,7 +19,7 @@ export function HeroSection() {
     <section
       id="gioi-thieu"
       onPointerMove={handlePointerMove}
-      className="relative flex min-h-[92vh] items-center overflow-hidden pb-20 pt-28 sm:pt-32"
+      className="relative flex min-h-[78svh] items-center overflow-hidden pb-16 pt-24 sm:pb-20 sm:pt-32 lg:min-h-[92vh]"
     >
       {/* Soft aurora glow using pure radial gradients (zero heavy GPU blur filter) */}
       <div
@@ -78,7 +79,7 @@ export function HeroSection() {
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-[var(--brand-line)] bg-[rgba(124,108,255,0.12)] px-4 py-1.5 text-xs font-semibold uppercase tracking-widest text-[var(--brand-a4)] backdrop-blur-md">
               <Sparkles className="h-3.5 w-3.5 text-[var(--brand-a3)]" />
-              <span>Slide · Poster · Bản vẽ CAD 3D</span>
+              <span>Slide · Poster · In &amp; Thiết kế 3D</span>
             </div>
 
             <h1 className="mt-6 font-display text-4xl font-extrabold leading-[1.06] tracking-tight text-[var(--brand-tx)] sm:text-6xl lg:text-[4.25rem]">
@@ -102,9 +103,17 @@ export function HeroSection() {
               >
                 <span>Xem bảng giá</span>
               </a>
+
+              <Link
+                href="/in-3d"
+                className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-2xl border border-[var(--brand-a3)]/45 bg-[rgba(124,108,255,0.14)] px-5 py-3 text-base font-semibold text-[var(--brand-a4)] backdrop-blur-md transition-all duration-200 hover:-translate-y-1 hover:border-[var(--brand-a4)] hover:bg-[rgba(124,108,255,0.24)] hover:text-white"
+              >
+                <Box className="h-4 w-4" />
+                <span>Đặt in 3D</span>
+              </Link>
             </div>
 
-            <div className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-4 border-t border-[var(--brand-line)] pt-7">
+            <div className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-4 border-t border-[var(--brand-line)] pt-7 tabular-nums">
               <div>
                 <div className="font-display text-3xl font-extrabold text-[var(--brand-a4)]">
                   30K
