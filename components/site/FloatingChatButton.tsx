@@ -230,6 +230,15 @@ export function FloatingChatButton() {
     }
   }, [messages, liveMessages, open, tab]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   // Hide while CartDrawer is open so it never overlaps modal controls
   if (cartOpen) return null;
 
@@ -278,15 +287,6 @@ export function FloatingChatButton() {
       { id: `local-${Date.now()}`, sender: "user", text },
     ]);
   };
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
 
   return (
     <div
