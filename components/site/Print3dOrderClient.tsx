@@ -97,7 +97,13 @@ export function Print3dOrderClient({
   defaultName?: string;
   defaultEmail?: string;
 }) {
-  const { addItem, openCart, itemCount } = useCart();
+  const {
+    addItem,
+    openCart,
+    itemCount,
+    shippingAddress: cartShippingAddress,
+    setShippingAddress: setCartShippingAddress,
+  } = useCart();
 
   const [activeService, setActiveService] = useState<"print_3d" | "design_3d">(
     initialService,
@@ -119,6 +125,10 @@ export function Print3dOrderClient({
   const [useManualWeight, setUseManualWeight] = useState<boolean>(false);
   const [showPriceInfo, setShowPriceInfo] = useState<boolean>(false);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [printWantGhn, setPrintWantGhn] = useState<boolean>(false);
+  const [printShippingAddress, setPrintShippingAddress] = useState<string>(
+    cartShippingAddress || "",
+  );
 
   // ---- TAB 2: DESIGN 3D STATE ----
   const [designDetails, setDesignDetails] = useState("");
@@ -283,6 +293,10 @@ export function Print3dOrderClient({
         dimensionsMm: model.mesh?.dimensionsMm ?? null,
       },
     });
+
+    if (printWantGhn && printShippingAddress.trim()) {
+      setCartShippingAddress(printShippingAddress.trim());
+    }
 
     setSavedToast(
       `Đã lưu "${model.fileName}" (${quantity} sp • ${formatVnd(totalPriceVnd)}) vào giỏ hàng!`,
@@ -825,6 +839,51 @@ export function Print3dOrderClient({
                       <Plus className="h-4 w-4" />
                     </button>
                   </div>
+                </div>
+
+                {/* 6. Optional GHN Delivery Address */}
+                <div className="space-y-2 rounded-2xl border border-orange-400/25 bg-orange-500/[0.07] p-4">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-white">
+                    <input
+                      type="checkbox"
+                      checked={printWantGhn}
+                      onChange={(e) => {
+                        setPrintWantGhn(e.target.checked);
+                        if (!e.target.checked) setCartShippingAddress("");
+                      }}
+                      className="h-4 w-4 rounded border-white/30 accent-orange-400"
+                    />
+                    <Truck className="h-4 w-4 text-orange-300" />
+                    <span>
+                      6. Giao hàng tận nơi qua GHN{" "}
+                      <span className="font-normal text-[var(--brand-mu)]">
+                        (không bắt buộc)
+                      </span>
+                    </span>
+                  </label>
+                  {printWantGhn && (
+                    <div className="space-y-1.5 pt-1">
+                      <Input
+                        type="text"
+                        value={printShippingAddress}
+                        onChange={(e) => {
+                          setPrintShippingAddress(e.target.value);
+                          setCartShippingAddress(e.target.value);
+                        }}
+                        placeholder="Nhập địa chỉ nhận hàng: Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP + SĐT..."
+                        className="h-11 rounded-xl border-orange-400/35 bg-white/[0.06] text-xs text-white placeholder:text-[var(--brand-mu)]/60"
+                      />
+                      <p className="text-[11px] text-[var(--brand-mu)]">
+                        Địa chỉ sẽ tự động điền sẵn khi bạn mở giỏ hàng thanh
+                        toán. Khi gửi hàng, Admin cập nhật mã vận đơn GHN để bạn
+                        theo dõi trực tiếp trên{" "}
+                        <span className="font-mono text-orange-200">
+                          donhang.ghn.vn
+                        </span>
+                        .
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

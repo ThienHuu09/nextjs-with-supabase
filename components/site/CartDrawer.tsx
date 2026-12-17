@@ -50,6 +50,8 @@ export function CartDrawer() {
     clearCart,
     activePayment,
     setActivePayment,
+    shippingAddress: cartShippingAddress,
+    setShippingAddress: setCartShippingAddress,
   } = useCart();
 
   const { isMobile } = useDeviceType();
@@ -61,6 +63,14 @@ export function CartDrawer() {
   const [wantGhnShipping, setWantGhnShipping] = useState(false);
   const [shippingAddress, setShippingAddress] = useState("");
   const [attachments, setAttachments] = useState<OrderAttachment[]>([]);
+
+  // Auto-sync GHN shipping address entered on /in-3d into checkout drawer
+  useEffect(() => {
+    if (cartShippingAddress.trim()) {
+      setWantGhnShipping(true);
+      setShippingAddress(cartShippingAddress);
+    }
+  }, [cartShippingAddress]);
   const [website, setWebsite] = useState("");
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -229,6 +239,7 @@ export function CartDrawer() {
       setPaymentConfirmed(false);
       setTransferNotified(false);
       setAttachments([]);
+      setCartShippingAddress("");
       setAppliedVoucher(null);
       setVoucherInput("");
       setVoucherError(null);

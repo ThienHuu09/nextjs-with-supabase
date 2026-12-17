@@ -48,6 +48,8 @@ interface CartContextValue {
   clearCart: () => void;
   activePayment: ActivePaymentInfo | null;
   setActivePayment: (payment: ActivePaymentInfo | null) => void;
+  shippingAddress: string;
+  setShippingAddress: (address: string) => void;
 }
 
 const STORAGE_KEY = "studio_cart_v1";
@@ -84,6 +86,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [activePayment, setActivePayment] = useState<ActivePaymentInfo | null>(
     null,
   );
+  const [shippingAddress, setShippingAddress] = useState("");
 
   useEffect(() => {
     try {
@@ -197,6 +200,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       clearCart,
       activePayment,
       setActivePayment,
+      shippingAddress,
+      setShippingAddress,
     }),
     [
       items,
@@ -210,6 +215,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       removeItem,
       clearCart,
       activePayment,
+      shippingAddress,
     ],
   );
 
