@@ -330,6 +330,36 @@ export function AdminPushCard() {
           {notice.text}
         </div>
       )}
+
+      <details className="mt-3 rounded-2xl border border-white/10 bg-black/20 px-3.5 py-2.5 text-xs text-[var(--brand-mu)]">
+        <summary className="cursor-pointer font-bold text-white/90 hover:text-[var(--brand-a4)]">
+          Hướng dẫn cài App Admin lên Điện thoại &amp; Máy tính (3 bước)
+        </summary>
+        <div className="mt-2 space-y-1.5 leading-relaxed">
+          <p>
+            <strong className="text-white">• Android (Chrome):</strong> Mở{" "}
+            <span className="font-mono text-[var(--brand-a4)]">/admin</span> →
+            bấm <strong>Cài làm App</strong> (hoặc dấu <strong>⋮</strong> góc
+            trên phải → <strong>Cài đặt ứng dụng</strong>) → mở App vừa cài →
+            bấm <strong>Bật thông báo đẩy</strong>.
+          </p>
+          <p>
+            <strong className="text-white">• iPhone / iPad (Safari):</strong>{" "}
+            Bắt buộc dùng <strong>Safari</strong> (không dùng Chrome/Zalo) → bấm
+            nút <strong>Chia sẻ (↑)</strong> →{" "}
+            <strong>Thêm vào Màn hình chính</strong> → mở icon{" "}
+            <strong>3D&amp;Slide</strong> vừa tạo trên màn hình chính → bấm{" "}
+            <strong>Bật thông báo đẩy</strong>.
+          </p>
+          <p>
+            <strong className="text-white">• Máy tính (Chrome / Edge):</strong>{" "}
+            Bấm biểu tượng <strong>Cài đặt (⊕)</strong> ngay cuối thanh địa chỉ
+            URL (hoặc nút <strong>Cài làm App</strong> ở trên) → bấm{" "}
+            <strong>Bật thông báo đẩy</strong> → bấm <strong>Gửi thử</strong>{" "}
+            để kiểm tra!
+          </p>
+        </div>
+      </details>
     </div>
   );
 }

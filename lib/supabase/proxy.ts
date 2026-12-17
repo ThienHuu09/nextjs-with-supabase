@@ -54,6 +54,11 @@ export async function updateSession(request: NextRequest) {
     pathname === "/" ||
     pathname === "/in-3d" ||
     pathname.startsWith("/in-3d/") ||
+    pathname === "/sw.js" ||
+    pathname === "/manifest.webmanifest" ||
+    pathname.startsWith("/api/pwa-icon") ||
+    pathname.startsWith("/opengraph-image") ||
+    pathname.startsWith("/twitter-image") ||
     isPublicOrderTokenPage ||
     pathname.startsWith("/login") ||
     pathname.startsWith("/auth") ||
