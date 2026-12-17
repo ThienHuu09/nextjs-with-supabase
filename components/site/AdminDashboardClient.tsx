@@ -67,7 +67,6 @@ import type {
 import type { WeatherThemeSetting } from "@/lib/seasonal-theme";
 import { Admin3dModelsPanel } from "./Admin3dModelsPanel";
 import { AdminAnalyticsPanel } from "./AdminAnalyticsPanel";
-import { AdminPushCard } from "./AdminPushCard";
 import { AdminRushPauseCard } from "./AdminRushPauseCard";
 import { AdminVouchersPanel } from "./AdminVouchersPanel";
 import { AdminWeatherPanel } from "./AdminWeatherPanel";
@@ -1298,10 +1297,7 @@ export function AdminDashboardClient({
             </div>
           </div>
 
-          {/* App Admin PWA & Web Push Notifications */}
-      <AdminPushCard />
-
-      {/* Rush Orders Pause Toggle (Admin-only) */}
+          {/* Rush Orders Pause Toggle (Admin-only) */}
           <AdminRushPauseCard
             initialPaused={initialRushStatus.rushOrdersPaused}
             initialMessage={initialRushStatus.rushPausedMessage}

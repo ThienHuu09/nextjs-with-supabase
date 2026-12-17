@@ -11,7 +11,8 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import { PRINT_3D_MATERIAL_MAP } from "@/lib/print-3d";
+import { formatVnd } from "@/lib/format";
+import { computePrint3dUnitPriceVnd } from "@/lib/print-3d";
 import {
   CATALOG_3D_MODELS,
   getMakerWorldSearchUrl,
@@ -133,10 +134,26 @@ export function Print3dModelLibrary({
     return [...list].sort((a, b) => {
       if (sortBy === "popular") return (b.likesCount || b.popularity) - (a.likesCount || a.popularity);
       if (sortBy === "price_asc") {
-        return a.estimatedWeightGrams - b.estimatedWeightGrams;
+        const pa = computePrint3dUnitPriceVnd(
+          a.recommendedMaterial,
+          a.estimatedWeightGrams,
+        );
+        const pb = computePrint3dUnitPriceVnd(
+          b.recommendedMaterial,
+          b.estimatedWeightGrams,
+        );
+        return pa - pb;
       }
       if (sortBy === "price_desc") {
-        return b.estimatedWeightGrams - a.estimatedWeightGrams;
+        const pa = computePrint3dUnitPriceVnd(
+          a.recommendedMaterial,
+          a.estimatedWeightGrams,
+        );
+        const pb = computePrint3dUnitPriceVnd(
+          b.recommendedMaterial,
+          b.estimatedWeightGrams,
+        );
+        return pb - pa;
       }
       if (qNorm) {
         const aTitle = normalizeVi(a.title).includes(qNorm) ? 1 : 0;
@@ -275,8 +292,8 @@ export function Print3dModelLibrary({
             >
               <option value="relevant">Liên quan nhất</option>
               <option value="popular">Phổ biến nhất</option>
-              <option value="price_asc">Kích thước: Nhỏ → Lớn</option>
-              <option value="price_desc">Kích thước: Lớn → Nhỏ</option>
+              <option value="price_asc">Giá in ước tính: Thấp → Cao</option>
+              <option value="price_desc">Giá in ước tính: Cao → Thấp</option>
             </select>
           </div>
           <span className="inline-flex items-center gap-1.5 text-[var(--brand-mu)]">
@@ -324,7 +341,10 @@ export function Print3dModelLibrary({
         <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filteredModels.map((item) => {
             const srcMeta = getSourceMeta(item.source);
-            const mat = PRINT_3D_MATERIAL_MAP[item.recommendedMaterial];
+            const estPrice = computePrint3dUnitPriceVnd(
+              item.recommendedMaterial,
+              item.estimatedWeightGrams,
+            );
             const isExternal = item.externalUrl.startsWith("http");
 
             return (
@@ -352,9 +372,9 @@ export function Print3dModelLibrary({
                     {srcMeta.label}
                   </span>
 
-                  {/* Bottom-right Recommended Material Pill (Admin quotes exact price) */}
+                  {/* Bottom-right Estimated Print Price */}
                   <span className="absolute bottom-2 right-2 rounded-lg bg-black/70 px-2 py-0.5 text-[10px] font-extrabold text-[var(--brand-a4)] backdrop-blur-sm">
-                    {mat.name}
+                    {formatVnd(estPrice)}
                   </span>
                 </div>
 
@@ -388,7 +408,7 @@ export function Print3dModelLibrary({
                       className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-xl bg-[var(--brand-a4)] px-2 text-[11px] font-extrabold text-[var(--brand-ink)] transition-colors hover:bg-white"
                     >
                       <Box className="h-3 w-3" />
-                      <span>Chọn báo giá</span>
+                      <span>Đặt in</span>
                     </button>
                     {isExternal && (
                       <a
